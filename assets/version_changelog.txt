@@ -1,4 +1,4 @@
-30.11.2026 be v1.10d5
+01.12.2026 be v1.10d6
 + cg_exec_weapons fix (after respawn)
 + Favourite servers: player list
 + Team select window fixes
@@ -8,3 +8,5 @@
 + Predict hitscan hitsound fix
 + MG/SG bullet explosion fix (compability with HQQ mod)
 + Another CA fix
++ ui_menuBgStyle fix in the new menu
++ SuperHUD: Mirage's configs updated
