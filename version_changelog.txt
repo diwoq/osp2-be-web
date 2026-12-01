@@ -1,4 +1,4 @@
-01.12.2026 be v1.10d6
+01.12.2026 be v1.10d7
 + cg_exec_weapons fix (after respawn)
 + Favourite servers: player list
 + Team select window fixes
