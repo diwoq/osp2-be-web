@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://osp2.q3a.space/sitemap.xml
