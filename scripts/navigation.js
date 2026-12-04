@@ -145,3 +145,20 @@ document.addEventListener('DOMContentLoaded', () => {
 
 // Экспорт для использования в других скриптах
 window.NavigationManager = NavigationManager;
+
+// Keep page content below the top bar when the menu wraps onto more lines
+(function() {
+    function syncNavHeight() {
+        const nav = document.querySelector('.navbar');
+        if (nav) {
+            document.documentElement.style.setProperty('--nav-height', nav.offsetHeight + 'px');
+        }
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', syncNavHeight);
+    } else {
+        syncNavHeight();
+    }
+    window.addEventListener('resize', syncNavHeight);
+    window.addEventListener('load', syncNavHeight);
+})();

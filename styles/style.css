@@ -2949,22 +2949,30 @@ html[lang="en"] .crypto-address.copied::after {
     display: inline-block;
 }
 
-/* Narrow screens: the nav menu scrolls sideways instead of pushing the language switch off screen */
-@media (max-width: 768px) {
-    .nav-menu {
-        min-width: 0;
-        overflow-x: auto;
-        justify-content: safe center;
-        padding: 4px 2px;
-        scrollbar-width: none;
+/* Narrow screens: menu items that do not fit move to the next line; the bar grows to fit them */
+@media (max-width: 600px) {
+    .navbar {
+        height: auto;
+        min-height: 50px;
     }
 
-    .nav-menu::-webkit-scrollbar {
-        display: none;
+    .nav-container {
+        padding-top: 4px;
+        padding-bottom: 4px;
+    }
+
+    .nav-menu {
+        flex-wrap: wrap;
+        row-gap: 2px;
+        min-width: 0;
     }
 
     .nav-language {
         flex-shrink: 0;
+    }
+
+    .main-content {
+        margin-top: var(--nav-height, 50px);
     }
 }
 
