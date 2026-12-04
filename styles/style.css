@@ -2967,3 +2967,14 @@ html[lang="en"] .crypto-address.copied::after {
         flex-shrink: 0;
     }
 }
+
+.description-link {
+    color: var(--text-color);
+    font-weight: bold;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.description-link:hover {
+    color: #bbb;
+}
