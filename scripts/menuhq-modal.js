@@ -679,7 +679,7 @@
 
     const blob = await canvasPartToBlob(buildCanvas, 0, 0, buildCanvas.width, buildCanvas.height, fmt.mime, fmt.quality);
     if (isNewMenu) {
-      const texPath = 'gfx/be_ui/custom/' + shaderName + ext;
+      const texPath = 'gfx/be_ui/' + shaderName + ext;
       zip.file(texPath, blob, zopt);
       zip.file('scripts/be_' + shaderName + '.shader', buildNewShader(texPath, imageType), zopt);
     } else {
