@@ -2976,13 +2976,24 @@ html[lang="en"] .crypto-address.copied::after {
     }
 }
 
+/* Same look as the other links on the home page (.donate-link, .contact-row a) */
 .description-link {
+    display: inline-block;
+    margin-top: var(--spacing-sm);
     color: var(--text-color);
-    font-weight: bold;
     text-decoration: underline;
-    text-underline-offset: 3px;
+    cursor: pointer;
 }
 
 .description-link:hover {
-    color: #bbb;
+    color: #000000;
+    text-shadow: 0 0 8px #ffffff;
+    text-decoration: none;
+}
+
+/* inline-block keeps the link's underline off the arrow */
+.description-link-arrow {
+    display: inline-block;
+    margin-left: 0.4ch;
+    text-decoration: none;
 }
