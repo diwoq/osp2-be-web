@@ -54,40 +54,7 @@
         
         const params = {
             containerId: "q3gfxContent",
-            resources: "/assets/q3gfx",
-            symbolsMap: "charmap.png",
-            nickname: "^b^1A^2n^3a^4r^5k^6i^7",
-            width: 1000,
-            height: 350,
-            modes: [
-                {
-                    mode: "vq3",
-                    maps: [
-                        {image: "bg_q3tourney4.jpg", name: "Q3TOURNEY4"},
-                        {image: "bg_q3dm6.jpg", name: "Q3DM6"},
-                    ],
-                },
-                {
-                    mode: "osp",
-                    maps: [
-                        {image: "bg_q3dm6.jpg", name: "PRO-Q3DM6"},
-                        {image: "bg_p1rate-overek.jpg", name: "P1RATE-OVEREK"},
-                        {image: "bg_6++.jpg", name: "6++"},
-                        {image: "bg_ts_ca1.jpg", name: "TS_CA1"},
-                        {image: "bg_monastery.jpg", name: "MONASTERY"},
-                        {image: "bg_uberkill.jpg", name: "UBERKILL"},
-                        {image: "bg_oxodm54.jpg", name: "OXODM54"},
-                    ],
-                    default: true
-                },
-                {
-                    mode: "cpma",
-                    maps: [
-                        {image: "bg_cpm22.jpg", name: "AEROWALK"},
-                        {image: "bg_cpm20.jpg", name: "CPM20"},
-                    ],
-                },
-            ]
+            nickname: "^1A^8n^3a^2r^5k^4i"
         };
         
         window.q3gfxInstance = Q3GFX_Initialize(params);
@@ -99,10 +66,10 @@
         const closeQ3GFXModal = document.getElementById('closeQ3GFXModal');
         
         if (openQ3GFXBtn && q3gfxModal && closeQ3GFXModal) {
-            // Open modal on section click - DISABLED
-            // openQ3GFXBtn.addEventListener('click', function() {
-            //     openQ3GFXModal();
-            // });
+            // Open modal on section click
+            openQ3GFXBtn.addEventListener('click', function() {
+                openQ3GFXModal();
+            });
             
             // Close modal
             closeQ3GFXModal.addEventListener('click', function() {
@@ -139,19 +106,19 @@
                 }
             });
             
-            // Check URL hash on page load - DISABLED
-            // if (window.location.hash === '#q3gfx') {
-            //     openQ3GFXModal();
-            // }
+            // Check URL hash on page load
+            if (window.location.hash === '#q3gfx') {
+                openQ3GFXModal();
+            }
             
-            // Listen for hash changes (back/forward buttons) - DISABLED
-            // window.addEventListener('hashchange', function() {
-            //     if (window.location.hash === '#q3gfx') {
-            //         openQ3GFXModal();
-            //     } else if (q3gfxModal.classList.contains('active')) {
-            //         closeQ3GFXModalFunc();
-            //     }
-            // });
+            // Listen for hash changes (back/forward buttons)
+            window.addEventListener('hashchange', function() {
+                if (window.location.hash === '#q3gfx') {
+                    openQ3GFXModal();
+                } else if (q3gfxModal.classList.contains('active')) {
+                    closeQ3GFXModalFunc();
+                }
+            });
         }
     });
 })();

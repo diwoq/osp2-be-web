@@ -1,2461 +1,1137 @@
-// Q3GFX - Adapted for BE site style
-// Original: quake-gfx.js
+// Q3GFX: colored nickname maker for OSP2-BE.
+// Text codes follow OSP2-BE (code/cgame/cg_ospdrawstring.c):
+//   ^0-^9            palette colors (g_color_table)
+//   ^a-^z            OSP hue wheel letters (b, f, n, x are effects, so they are not colors)
+//   ^xRRGGBB         shadow color; the next ^n / ^b / ^B also makes it the text color
+//   ^b ^B            fast / slow fading, ^f ^F  text shown in the 1st / 2nd half of a second
+//   ^N               stops the effect, ^^ prints ^
+// Fonts use the OSP2 .cfg format (img / fnt / per-char metrics) from /assets/q3gfx2.
+(function() {
+    'use strict';
 
-// Font flags (from OSP2-PBE)
-var DS_PROPORTIONAL = 0x4;
-var DS_HCENTER = 0x8;
-var DS_SHADOW = 0x1;
+    var FONT_PATH = '/assets/q3gfx2/';
+    var MAX_LEN = 35;
+    var FALLBACK_FONT = 'bigchars';
 
-// Font metric structure
-function FontMetric() {
-    this.tc_prop = [0, 0, 0, 0];  // texture coordinates proportional
-    this.tc_mono = [0, 0, 0, 0];  // texture coordinates monospace
-    this.space1 = 0;              // space before character
-    this.space2 = 0;              // space after character
-    this.width = 0;               // character width ratio
-}
+    // [name as in OSP2-BE, cfg file name]
+    var FONTS = [
+        ['id', 'bigchars'], ['idblock', 'numbers'], ['sansman', 'sansman'], ['m1rage', 'm1rage'],
+        ['elite_emoji', 'elite_emoji'], ['diablo', 'diablo'], ['eternal', 'eternal'], ['qlnumbers', 'qlnumbers'],
+        ['elite', 'Elite'], ['elitebigchars', 'EliteBigchars'], ['eliteeternal', 'EliteEternal'],
+        ['bigcharseliteeternal', 'BigcharsEliteEternal'], ['elitestoropia', 'EliteStoropia'],
+        ['bigcharselitestoropia', 'BigcharsEliteStoropia'], ['bigcharseliteorbitron', 'BigcharsEliteOrbitron'],
+        ['eliteorbitron', 'EliteOrbitron'], ['q4snumbers', 'q4snumbers'], ['q4mnumbers', 'q4mnumbers'],
+        ['conthrax', 'conthrax'], ['qlhandelgothic', 'qlhandelgothic'], ['quakeworld', 'quakeworld'],
+        ['quakeworld_numbers', 'quakeworld_numbers'], ['odyssey', 'odyssey'], ['verdana', 'verdana']
+    ];
 
-// Font structure
-function Font() {
-    this.name = "";
-    this.metrics = [];            // array of 256 FontMetric
-    this.images = [];             // array of Image objects
-    this.imageThresholds = [];    // array of thresholds
-    this.imageCount = 0;
-}
+    var SYMBOLS = [1, 2, 3, 4, 7, 8, 9, 11, 14, 16, 17, 18, 19, 20, 21, 23, 24, 25, 26, 27, 29, 30, 31, 127];
+    var PALETTE_LETTERS = 'acdeghijklmopqrstuvwyz';
+    var EFFECT_CHARS = 'bBfFnNxX';
+    // Random nicks are built from two halves, e.g. RailWolf, GibLord
+    var NAME_HEADS = ['Rail', 'Frag', 'Gib', 'Rocket', 'Plasma', 'Shaft', 'Quad', 'Strafe', 'Lava', 'Void', 'Pixel',
+        'Turbo', 'Hyper', 'Dark', 'Neon', 'Toxic', 'Iron', 'Ghost', 'Storm', 'Blood', 'Ice', 'Mega', 'Nitro', 'Shadow'];
+    var NAME_TAILS = ['god', 'master', 'lord', 'zilla', 'king', 'bot', 'fox', 'wolf', 'ninja', 'boy', 'Man', 'X',
+        'er', 'ster', 'Fury', 'Hawk', 'Snake', 'Dog', 'Rat', 'Monk', 'Kid', 'Byte', '99', '3000'];
+    var BACKGROUNDS = { dark: '#15171c', grey: '#7a7a7a', light: '#dcdcdc' };
 
-// Initialize metrics array
-function InitFontMetrics(font) {
-    font.metrics = [];
-    for (var i = 0; i < 256; i++) {
-        font.metrics[i] = new FontMetric();
-    }
-}
-
-// Font manager (from Q3GFX2)
-var Q3GFX_FontManager = {
-    fonts: [],
-    currentFont: null,
-    fontsPath: "/assets/q3gfx2",
-    
-    // Available font names (from OSP2-PBE, in the same order as in q3gfx2-modal.js)
-    fontNames: [
-        "bigchars",        // 0 - id (uses bigchars.cfg)
-        "numbers",         // 1 - idblock (uses numbers.cfg)
-        "sansman",         // 2
-        "m1rage",          // 4 (cpma uses sansman, so skip)
-        "elite_emoji",     // 5
-        "diablo",          // 6
-        "eternal",         // 7
-        "qlnumbers",       // 8
-        "elite",           // 9
-        "EliteBigchars",   // 10 - elitebigchars
-        "EliteEternal",    // 11 - eliteeternal
-        "BigcharsEliteEternal",    // 12 - bigcharseliteeternal
-        "EliteStoropia",   // 13 - elitestoropia
-        "BigcharsEliteStoropia",   // 14 - bigcharselitestoropia
-        "BigcharsEliteOrbitron",   // 15 - bigcharseliteorbitron
-        "EliteOrbitron"    // 16 - eliteorbitron
-    ],
-    
-    // Load font from .cfg file (same as Q3GFX2)
-    loadFont: function(fontName, callback) {
-        var self = this;
-        var fontPath = this.fontsPath + "/" + fontName + ".cfg";
-        
-        fetch(fontPath)
-            .then(function(response) {
-                if (!response.ok) {
-                    throw new Error("Failed to load font: " + fontName);
-                }
-                return response.text();
-            })
-            .then(function(cfgText) {
-                var font = new Font();
-                font.name = fontName;
-                InitFontMetrics(font);
-                
-                self.parseFontConfig(font, cfgText, function() {
-                    self.fonts.push(font);
-                    if (callback) callback(font);
-                });
-            })
-            .catch(function(error) {
-                console.error("Error loading font:", error);
-                if (callback) callback(null);
-            });
-    },
-    
-    // Parse font .cfg file (same as Q3GFX2)
-    parseFontConfig: function(font, cfgText, callback) {
-        var self = this;
-        var lines = cfgText.split('\n');
-        var shaderNames = [];
-        var shaderThresholds = [];
-        var shaderCount = 0;
-        var fontWidth = 0, fontHeight = 0;
-        var charWidth = 0, charHeight = 0;
-        var r_width = 0, r_height = 0;
-        var i = 0;
-        var inMetrics = false;
-        var imagesLoaded = 0;
-        
-        // Parse config
-        for (i = 0; i < lines.length; i++) {
-            var line = lines[i].trim();
-            if (!line || line.startsWith('//')) continue;
-            
-            var tokens = line.split(/\s+/);
-            if (tokens.length === 0) continue;
-            
-            // Parse img directive
-            if (tokens[0] === 'img' && tokens.length >= 3) {
-                var imgPath = tokens[1].replace(/"/g, '');
-                var threshold = parseInt(tokens[2]) || 0;
-                
-                // Convert path to web path
-                if (imgPath.startsWith('gfx/2d/')) {
-                    imgPath = self.fontsPath + "/" + imgPath.substring(7);
-                } else if (!imgPath.startsWith('/')) {
-                    imgPath = self.fontsPath + "/" + imgPath;
-                }
-                
-                shaderNames.push(imgPath);
-                shaderThresholds.push(threshold);
-                shaderCount++;
-            }
-            // Parse fnt directive
-            else if (tokens[0] === 'fnt' && tokens.length >= 5) {
-                fontWidth = parseFloat(tokens[1]);
-                fontHeight = parseFloat(tokens[2]);
-                charWidth = parseFloat(tokens[3]);
-                charHeight = parseFloat(tokens[4]);
-                r_width = 1.0 / fontWidth;
-                r_height = 1.0 / fontHeight;
-                inMetrics = true;
-            }
-            // Parse character metrics
-            else if (inMetrics && tokens.length >= 7) {
-                var charCode = 0;
-                
-                // Parse character code (can be number or 'X')
-                if (tokens[0].startsWith("'") && tokens[0].length === 3) {
-                    charCode = tokens[0].charCodeAt(1) & 255;
-                } else {
-                    charCode = parseInt(tokens[0]) & 255;
-                }
-                
-                if (charCode < 0 || charCode > 255) continue;
-                
-                var x0 = parseFloat(tokens[1]);
-                var y0 = parseFloat(tokens[2]);
-                var w1 = parseFloat(tokens[3]);  // x-offset
-                var w2 = parseFloat(tokens[4]);  // width
-                var s1 = parseFloat(tokens[5]);  // space1
-                var s2 = parseFloat(tokens[6]);  // space2
-                
-                var fm = font.metrics[charCode];
-                
-                // Monospace texture coordinates
-                fm.tc_mono[0] = x0 * r_width;
-                fm.tc_mono[1] = y0 * r_height;
-                fm.tc_mono[2] = (x0 + charWidth) * r_width;
-                fm.tc_mono[3] = (y0 + charHeight) * r_height;
-                
-                // Proportional texture coordinates
-                fm.tc_prop[1] = fm.tc_mono[1];
-                fm.tc_prop[3] = fm.tc_mono[3];
-                fm.tc_prop[0] = fm.tc_mono[0] + (w1 * r_width);
-                fm.tc_prop[2] = fm.tc_prop[0] + (w2 * r_width);
-                
-                // Metrics
-                fm.width = w2 / charWidth;
-                fm.space1 = s1 / charWidth;
-                fm.space2 = (s2 + w2) / charWidth;
-            }
-        }
-        
-        // Sort images by threshold
-        for (var j = 0; j < shaderCount - 1; j++) {
-            for (var k = 0; k < shaderCount - 1 - j; k++) {
-                if (shaderThresholds[k] > shaderThresholds[k + 1]) {
-                    var tmp = shaderThresholds[k];
-                    shaderThresholds[k] = shaderThresholds[k + 1];
-                    shaderThresholds[k + 1] = tmp;
-                    var tmpName = shaderNames[k];
-                    shaderNames[k] = shaderNames[k + 1];
-                    shaderNames[k + 1] = tmpName;
-                }
-            }
-        }
-        
-        // Always assume zero threshold for lowest-quality shader
-        shaderThresholds[0] = 0;
-        
-        font.imageCount = shaderCount;
-        font.imageThresholds = shaderThresholds;
-        font.images = []; // Initialize images array
-        
-        // Load images
-        var loadImage = function(index) {
-            if (index >= shaderCount) {
-                if (callback) callback();
-                return;
-            }
-            
-            var imgPath = shaderNames[index];
-            var isTGA = imgPath.toLowerCase().endsWith('.tga');
-            
-            if (isTGA && typeof TGA !== 'undefined') {
-                // Load TGA file using TGA loader
-                var tga = new TGA();
-                var req = new XMLHttpRequest();
-                req.open('GET', imgPath, true);
-                req.responseType = 'arraybuffer';
-                
-                req.onload = function() {
-                    if (this.status === 200) {
-                        try {
-                            tga.load(new Uint8Array(req.response));
-                            var canvas = tga.getCanvas();
-                            var img = new Image();
-                            img.onload = function() {
-                                font.images[index] = img;
-                                imagesLoaded++;
-                                if (imagesLoaded === shaderCount) {
-                                    if (callback) callback();
-                                }
-                            };
-                            img.onerror = function() {
-                                font.images[index] = null;
-                                imagesLoaded++;
-                                if (imagesLoaded === shaderCount) {
-                                    if (callback) callback();
-                                }
-                            };
-                            img.src = canvas.toDataURL('image/png');
-                        } catch (e) {
-                            font.images[index] = null;
-                            imagesLoaded++;
-                            if (imagesLoaded === shaderCount) {
-                                if (callback) callback();
-                            }
-                        }
-                    } else {
-                        font.images[index] = null;
-                        imagesLoaded++;
-                        if (imagesLoaded === shaderCount) {
-                            if (callback) callback();
-                        }
-                    }
-                };
-                
-                req.onerror = function() {
-                    font.images[index] = null;
-                    imagesLoaded++;
-                    if (imagesLoaded === shaderCount) {
-                        if (callback) callback();
-                    }
-                };
-                
-                req.send(null);
-            } else {
-                // Load regular image (PNG, JPG, etc.)
-                var img = new Image();
-                img.onload = function() {
-                    font.images[index] = img;
-                    imagesLoaded++;
-                    if (imagesLoaded === shaderCount) {
-                        if (callback) callback();
-                    }
-                };
-                img.onerror = function() {
-                    font.images[index] = null;
-                    imagesLoaded++;
-                    if (imagesLoaded === shaderCount) {
-                        if (callback) callback();
-                    }
-                };
-                img.crossOrigin = "anonymous";
-                img.src = imgPath;
-            }
-        };
-        
-        // Load all images
-        for (var idx = 0; idx < shaderCount; idx++) {
-            loadImage(idx);
-        }
-    },
-    
-    // Select font by name
-    selectFont: function(fontName) {
-        for (var i = 0; i < this.fonts.length; i++) {
-            if (this.fonts[i].name === fontName) {
-                this.currentFont = this.fonts[i];
-                return true;
-            }
-        }
-        return false;
-    },
-    
-    // Get font image based on character height
-    getFontImage: function(font, charHeight) {
-        if (!font || font.imageCount === 0) return null;
-        
-        var img = font.images[0]; // default to lowest quality
-        
-        // Find the best quality image based on charHeight
-        for (var i = 1; i < font.imageCount; i++) {
-            if (charHeight >= font.imageThresholds[i] && font.images[i]) {
-                img = font.images[i];
-            }
-        }
-        
-        return img;
-    }
-};
-
-// Load fonts
-function LoadFonts(context, params) {
-    var fontNames = Q3GFX_FontManager.fontNames;
-    var loaded = 0;
-    var total = fontNames.length;
-    
-    for (var i = 0; i < fontNames.length; i++) {
-        Q3GFX_FontManager.loadFont(fontNames[i], function(font) {
-            if (font) {
-                context.fonts.push(font);
-                if (context.fonts.length === 1) {
-                    context.currentFont = font;
-                    Q3GFX_FontManager.currentFont = font;
-                }
-            }
-            loaded++;
-            if (loaded === total) {
-                UpdateFontSelect(context);
-                UpdateScene(context);
-            }
-        });
-    }
-}
-
-// Update font select dropdown
-function UpdateFontSelect(context) {
-    if (!context.ui.font) return;
-    
-    // Use fontNames order, not fonts array order (fonts load asynchronously)
-    context.ui.font.innerHTML = "";
-    var fontNames = Q3GFX_FontManager.fontNames;
-    for (var i = 0; i < fontNames.length; i++) {
-        // Find font by name in loaded fonts
-        var font = null;
-        for (var j = 0; j < context.fonts.length; j++) {
-            if (context.fonts[j].name === fontNames[i]) {
-                font = context.fonts[j];
-                break;
-            }
-        }
-        // Only add option if font is loaded
-        if (font) {
-            var option = document.createElement("option");
-            option.value = font.name;
-            option.textContent = font.name;
-            if (context.currentFont && context.currentFont.name === font.name) {
-                option.selected = true;
-            }
-            context.ui.font.appendChild(option);
-        }
-    }
-}
-
-function OnChangeFont(context) {
-    var fontName = context.ui.font.value;
-    for (var i = 0; i < context.fonts.length; i++) {
-        if (context.fonts[i].name === fontName) {
-            context.currentFont = context.fonts[i];
-            Q3GFX_FontManager.currentFont = context.fonts[i];
-            break;
-        }
-    }
-    UpdateScene(context);
-    // Отметить изменения
-    if (window.ChangeTracker) {
-        window.ChangeTracker.markChanges('q3gfx');
-    }
-}
-
-function OnChangeProportional(context) {
-    if (context.ui.proportional.checked) {
-        context.flags |= DS_PROPORTIONAL;
-    } else {
-        context.flags &= ~DS_PROPORTIONAL;
-    }
-    UpdateScene(context);
-    // Отметить изменения
-    if (window.ChangeTracker) {
-        window.ChangeTracker.markChanges('q3gfx');
-    }
-}
-
-function Q3GFX_Initialize(params)
-{
-    var context = { 
-        params: params,
-        gfxname: [], 
-        half:1,
-        nickname: params.nickname,
-        fonts: [],
-        currentFont: null,
-        flags: DS_PROPORTIONAL | DS_HCENTER | DS_SHADOW
-    };
-    
-    InitializeUI(context, params);
-    InitializeModes(context, params, context.ui);
-    LoadSymbolsMap(context, params);
-    ReparseNickname(context);
-    LoadFonts(context, params);
-
-    // Set blinking timer
-    StartScheduler(context);
-    
-    return context;
-}
-
-// ====================
-//   Scheduler 
-
-function StartScheduler(context)
-{
-    context.interval =  50;
-    context.counter  =  0;
-    context.opaque = [
-        {
-            step:0,
-            duration:20,
-            opaque:1.0,
-            increament:0.05
+    var STRINGS = {
+        en: {
+            title: 'Nickname Maker', subtitle: 'Nickname generator',
+            hint: 'Select part of the nick in the field or on the preview: colors and effects apply to it. Without a selection the code goes to the cursor.',
+            dragHint: 'Drag over the letters to select them',
+            copy: 'Copy', copied: 'Copied',
+            color: 'Color', applyText: 'Color text', applyShadow: 'Color shadow',
+            palette: 'Palette', paletteOsp: 'OSP colors',
+            gradient: 'Gradient', swap: 'Swap', stopHint: 'Click an end to take the picker color.',
+            byPalette: 'Palette', byHex: 'Hex', gradShadow: 'Color the shadow too',
+            applyGradient: 'Apply gradient',
+            effects: 'Effects',
+            fast: 'Fast fading', fastSub: 'fades out fully',
+            slow: 'Soft fading', slowSub: 'never fully fades',
+            layer1: 'Frame 1', layer1Sub: '1st half of a second',
+            layer2: 'Frame 2', layer2Sub: '2nd half of a second',
+            stop: 'No effect', stopSub: 'end the effect',
+            symbols: 'Symbols', font: 'Font', proportional: 'Proportional',
+            randomNick: 'Random nick', randomColor: 'Random color', clear: 'Remove all codes',
+            tooLong: 'Too long: the game cuts the nick after 35 characters', background: 'Background'
         },
-        {
-            step:0,
-            duration:20,
-            opaque:1.0,
-            increament:0.035
+        ru: {
+            title: 'Nickname Maker', subtitle: 'Генератор ников',
+            hint: 'Выдели часть ника в поле или на превью: цвет и эффекты применятся к ней. Без выделения код встанет в позицию курсора.',
+            dragHint: 'Протяни мышью по буквам, чтобы выделить',
+            copy: 'Копировать', copied: 'Скопировано',
+            color: 'Цвет', applyText: 'Покрасить текст', applyShadow: 'Покрасить тень',
+            palette: 'Палитра', paletteOsp: 'Цвета OSP',
+            gradient: 'Градиент', swap: 'Поменять местами', stopHint: 'Клик по краю берёт цвет из пипетки.',
+            byPalette: 'Палитра', byHex: 'Hex', gradShadow: 'Красить и тень',
+            applyGradient: 'Применить градиент',
+            effects: 'Эффекты',
+            fast: 'Мерцание', fastSub: 'гаснет до нуля',
+            slow: 'Мягкое мерцание', slowSub: 'не гаснет полностью',
+            layer1: 'Кадр 1', layer1Sub: '1-я половина секунды',
+            layer2: 'Кадр 2', layer2Sub: '2-я половина секунды',
+            stop: 'Без эффекта', stopSub: 'сбросить эффект',
+            symbols: 'Символы', font: 'Шрифт', proportional: 'Пропорциональный',
+            randomNick: 'Случайный ник', randomColor: 'Случайный цвет', clear: 'Убрать все коды',
+            tooLong: 'Слишком длинный: игра обрежет ник после 35 символов', background: 'Фон'
         }
+    };
+    var T = STRINGS[/^\/ru\//.test(location.pathname) ? 'ru' : 'en'];
+
+    // ====================
+    //   Colors
+
+    var COLOR_TABLE = [
+        [0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0], [0.2, 0.2, 1],
+        [0, 1, 1], [1, 0, 1], [1, 1, 1], [1, 0.5, 0], [0.5, 0.5, 0.5]
     ];
-    // Use requestAnimationFrame for smooth 60 FPS animation
-    context.animationFrameId = null;
-    context.lastUpdateTime = performance.now();
-    TimerDispatcher(context);
-}
 
-function TimerDispatcher(context)
-{    
-    var now = performance.now();
-    var deltaTime = now - context.lastUpdateTime;
-    
-    // Update blinking and layers only every 50ms (for old rendering method)
-    if (deltaTime >= 50) {
-        ProceedBlinking(context, context.opaque[0]);
-        ProceedBlinking(context, context.opaque[1]);
-        ProceedLayers(context);
-        context.lastUpdateTime = now;
-    }
-    
-    // Always update scene for smooth font rendering animation
-    UpdateScene(context);
-    
-    // Continue animation loop
-    context.animationFrameId = requestAnimationFrame(function() { TimerDispatcher(context); });
-}
-
-function ProceedLayers(context)
-{
-    context.counter += context.interval;
-    if (context.counter < 500)
-        return;
-    
-    context.counter = 0;
-    context.half = (context.half != 1 ? 1 : 0);
-}
-
-function ProceedBlinking(context, opaque)
-{
-    opaque.step++;
-
-    if (opaque.step <= opaque.duration)
-    {
-        opaque.opaque -= opaque.increament;
-    }
-    else if (opaque.step < (opaque.duration * 2))
-    {
-        opaque.opaque += opaque.increament;
-    }
-    else
-    {
-        opaque.step = 0;
-        opaque.opaque = 1.0;
-    }
-}
-
-// ====================
-//   Panel view
-
-function InitializeUI(context, params)
-{
-    var ui = context.ui = {};
-    var root = document.getElementById(params.containerId);
-    root.innerHTML = "";
-
-    LoadUIStyles();
-
-    CreateContainer(ui, params, root);
-    CreateTopPanel(ui, params);
-    CreateModePanel(ui, params);
-    CreateCanvas(ui, params);
-    PrepareCanvas(context, ui);
-    CreateBottomPanel(ui, params);
-
-    ui.nickname.oninput = function() { OnChangeNickname(context); };
-    ui.mode.onchange = function() { OnChangeMode(context); };
-    ui.background.onchange = function() { OnChangeBackground(context); };
-    if (ui.font) {
-        ui.font.onchange = function() { OnChangeFont(context); };
-    }
-    if (ui.proportional) {
-        ui.proportional.onchange = function() { OnChangeProportional(context); };
-    }
-}
-
-function LoadUIStyles()
-{
-    InjectCSS("\
-        .q3gfx-panel-button\
-        {\
-            padding: calc(var(--spacing-sm) * 0.5) var(--spacing-md);\
-            margin: 0px var(--spacing-sm) 0px 0px;\
-            font-family: Consolas, monospace;\
-            font-size: 0.85rem;\
-            font-weight: bold;\
-            border: 2px solid var(--border-color);\
-            border-radius: var(--border-radius);\
-            background-color: rgba(255, 255, 255, 0.05);\
-            color: var(--text-color);\
-            cursor: pointer;\
-            transition: var(--transition);\
-        }\
-        .q3gfx-panel-button:hover {\
-            background-color: rgba(255, 255, 255, 0.1);\
-            box-shadow: 0 0 15px rgba(255, 255, 255, 0.3);\
-        }\
-        .q3gfx-panel-button:active {\
-            transform: scale(0.98);\
-        }\
-    ");
-
-    InjectCSS("\
-        .q3gfx-symbols-button\
-        {\
-            width: 24px !important;\
-            height: 24px !important;\
-            min-width: 24px !important;\
-            min-height: 24px !important;\
-            max-width: 24px !important;\
-            max-height: 24px !important;\
-            padding: 2px;\
-            margin: 0px var(--spacing-sm) 0px 0px;\
-            border: 2px solid var(--border-color);\
-            border-radius: var(--border-radius);\
-            background-color: rgba(255, 255, 255, 0.1) !important;\
-            background-image: none !important;\
-            cursor: pointer;\
-            transition: var(--transition);\
-            display: inline-block !important;\
-            box-sizing: border-box;\
-            object-fit: contain !important;\
-            vertical-align: middle;\
-            image-rendering: pixelated;\
-            image-rendering: -moz-crisp-edges;\
-            image-rendering: crisp-edges;\
-            filter: brightness(0) invert(1) !important;\
-        }\
-        .q3gfx-symbols-button:hover {\
-            background-color: rgba(255, 255, 255, 0.2) !important;\
-            transform: scale(1.1);\
-        }\
-        .q3gfx-symbols-button:active {\
-            transform: scale(0.95);\
-        }\
-    ");
-    
-    InjectCSS("\
-        select option {\
-            background-color: rgba(0, 0, 0, 0.9) !important;\
-            color: var(--text-color) !important;\
-        }\
-    ");
-}
-
-function InjectCSS(css)
-{
-    const style = document.createElement('style');
-    style.textContent = css;
-    document.getElementsByTagName('head')[0].appendChild(style);
-}
-
-function CreateContainer(ui, params, root)
-{
-    var container = ui.container = document.createElement("div");
-    container.style.width = "100%";
-    container.style.margin = "0 auto";
-    container.style.color = "var(--text-color)";
-    container.style.backgroundColor = "rgba(255, 255, 255, 0.05)";
-    container.style.border = "2px solid var(--border-color)";
-    container.style.borderRadius = "var(--border-radius)";
-    container.style.padding = "var(--spacing-sm)";
-    root.appendChild(container);
-}
-
-function CreateTopPanel(ui, params)
-{
-    var panel = ui.panel = document.createElement("div");
-    panel.style.display = "flex";
-    panel.style.flexWrap = "wrap";
-    panel.style.gap = "var(--spacing-sm)";
-    panel.style.marginBottom = "var(--spacing-sm)";
-    panel.style.alignItems = "center";
-
-    var nickname = ui.nickname = document.createElement("input");
-    nickname.type = "text";
-    nickname.value = params.nickname;
-    nickname.selectionStart = 0;
-    nickname.selectionEnd = 0;
-    nickname.style.flex = "1";
-    nickname.style.minWidth = "200px";
-    nickname.style.height = "32px";
-    nickname.style.fontFamily = "Consolas, monospace";
-    nickname.style.fontSize = "0.9rem";
-    nickname.style.fontWeight = "bold";
-    nickname.style.backgroundColor = "rgba(255, 255, 255, 0.1)";
-    nickname.style.border = "2px solid var(--border-color)";
-    nickname.style.borderRadius = "var(--border-radius)";
-    nickname.style.color = "var(--text-color)";
-    nickname.style.padding = "0 var(--spacing-sm)";
-    window.onload = function() { nickname.value = params.nickname; };
-    panel.appendChild(nickname);
-
-    var mode = ui.mode = MakeSelect();
-    panel.appendChild(mode);
-
-    var background = ui.background = MakeSelect();
-    panel.appendChild(background);
-    
-    // Add font selector
-    var font = ui.font = MakeSelect();
-    font.style.minWidth = "120px";
-    panel.appendChild(font);
-    
-    // Add proportional checkbox
-    var proportionalLabel = document.createElement("label");
-    proportionalLabel.style.display = "flex";
-    proportionalLabel.style.alignItems = "center";
-    proportionalLabel.style.cursor = "pointer";
-    proportionalLabel.style.color = "var(--text-color)";
-    var proportional = ui.proportional = document.createElement("input");
-    proportional.type = "checkbox";
-    proportional.checked = true;
-    proportional.style.marginRight = "5px";
-    proportionalLabel.appendChild(proportional);
-    proportionalLabel.appendChild(document.createTextNode("Proportional"));
-    panel.appendChild(proportionalLabel);
-
-    ui.container.appendChild(panel);
-}
-
-function CreateModePanel(ui, params)
-{
-    var panel = ui.panel2 = document.createElement("div");
-    panel.style.display = "block";
-    panel.style.flexWrap = "wrap";
-    panel.style.flexDirection = "row";
-    panel.style.gap = "var(--spacing-sm)";
-    panel.style.marginBottom = "var(--spacing-sm)";
-    ui.container.appendChild(panel);
-}
-
-function CreateCanvas(ui, params)
-{
-    var canvas = ui.canvas = document.createElement("canvas");
-    
-    // Function to calculate and set canvas size
-    var updateCanvasSize = function() {
-        var containerWidth = ui.container.offsetWidth || params.width || 1000;
-        var aspectRatio = params.height / params.width;
-        var padding = parseInt(getComputedStyle(ui.container).paddingLeft) || 16;
-        var canvasWidth = Math.max(400, containerWidth - padding * 2 - 4); // Account for padding and border, min 400px
-        var canvasHeight = Math.max(200, canvasWidth * aspectRatio); // Min 200px height (reduced for better fit)
-        
-        canvas.width  = canvasWidth;
-        canvas.height = canvasHeight;
-        
-        // Update params with actual canvas size
-        params.width = canvasWidth;
-        params.height = canvasHeight;
-    };
-    
-    // Initial size calculation (delay to ensure container is rendered)
-    setTimeout(function() {
-        updateCanvasSize();
-        if (ui.canvas && ui.canvas.parentNode) {
-            // Trigger scene update after resize
-            var context = ui.canvas._context;
-            if (context) {
-                UpdateScene(context);
-            }
+    // CG_OSPColorFromNumber for letters: a-w are a hue wheel, x/y/z fixed
+    function letterColor(ch) {
+        var n = ch.toLowerCase().charCodeAt(0) - 97 + 10;
+        if (n === 33) return [1, 0, 0.26795];
+        if (n === 34) return [1, 1, 1];
+        if (n === 35) return [0.5, 0.5, 0.5];
+        var t = (360 * n - 3600) / 24, s60 = Math.PI / 3, r, g, b;
+        if (t <= 120) {
+            t = Math.PI * t / 180; b = 0;
+            r = (Math.cos(t) / Math.cos(s60 - t) + 1) / 3; g = 1 - r;
+        } else if (t <= 240) {
+            t = Math.PI * (t - 120) / 180; r = 0;
+            g = (Math.cos(t) / Math.cos(s60 - t) + 1) / 3; b = 1 - g;
+        } else {
+            t = Math.PI * (t - 240) / 180; g = 0;
+            b = (Math.cos(t) / Math.cos(s60 - t) + 1) / 3; r = 1 - b;
         }
-    }, 0);
-    
-    // Set initial size
-    canvas.width  = params.width || 1000;
-    canvas.height = params.height || 500;
-    canvas.style.width = "100%";
-    canvas.style.height = "auto";
-    canvas.style.display = "block";
-    canvas.style.border = "2px solid var(--border-color)";
-    canvas.style.borderRadius = "var(--border-radius)";
-    canvas.style.backgroundColor = "rgba(0, 0, 0, 0.3)";
-    ui.container.appendChild(canvas);
-    
-    // Store update function for later use
-    canvas._updateSize = updateCanvasSize;
-    
-    // Update on window resize
-    window.addEventListener('resize', function() {
-        if (canvas._updateSize) {
-            canvas._updateSize();
-            var context = canvas._context;
-            if (context) {
-                UpdateScene(context);
-            }
+        return [r, g, b];
+    }
+
+    function codeColor(ch) {
+        if (ch >= '0' && ch <= '9') return COLOR_TABLE[ch.charCodeAt(0) - 48];
+        return letterColor(ch);
+    }
+
+    function isPaletteChar(ch) {
+        return /[0-9a-zA-Z]/.test(ch) && EFFECT_CHARS.indexOf(ch) < 0;
+    }
+
+    function isHex6(s) {
+        return /^[0-9a-fA-F]{6}$/.test(s);
+    }
+
+    function hexToRgb(hex) {
+        return [parseInt(hex.substr(0, 2), 16) / 255, parseInt(hex.substr(2, 2), 16) / 255, parseInt(hex.substr(4, 2), 16) / 255];
+    }
+
+    function rgbToHex(c) {
+        return c.map(function(v) {
+            var h = Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16);
+            return h.length < 2 ? '0' + h : h;
+        }).join('');
+    }
+
+    function css(c, a) {
+        return 'rgba(' + Math.round(c[0] * 255) + ',' + Math.round(c[1] * 255) + ',' + Math.round(c[2] * 255) + ',' + (a === undefined ? 1 : a) + ')';
+    }
+
+    function hsvToRgb(h, s, v) {
+        var i = Math.floor(h / 60) % 6, f = h / 60 - Math.floor(h / 60);
+        var p = v * (1 - s), q = v * (1 - f * s), t = v * (1 - (1 - f) * s);
+        return [[v, t, p], [q, v, p], [p, v, t], [p, q, v], [t, p, v], [v, p, q]][i];
+    }
+
+    function rgbToHsv(c) {
+        var r = c[0], g = c[1], b = c[2], max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min, h = 0;
+        if (d) {
+            if (max === r) h = 60 * (((g - b) / d) % 6);
+            else if (max === g) h = 60 * ((b - r) / d + 2);
+            else h = 60 * ((r - g) / d + 4);
         }
-    });
-}
-
-function PrepareCanvas(context, ui)
-{
-    var ctx2d = context.ctx2d = ui.canvas.getContext("2d");
-    // Store context reference in canvas for resize handler
-    ui.canvas._context = context;
-    ctx2d.fillStyle = "rgb(100, 100, 100)";
-    ctx2d.fillRect(0, 0, context.params.width, context.params.height);
-}
-
-function CreateBottomPanel(ui, params)
-{
-    var panel = ui.panel3 = document.createElement("div");
-    panel.style.marginTop = "var(--spacing-sm)";
-
-    var output = ui.output = document.createElement("input");
-    output.type = "text";
-    output.readOnly = true;
-    output.style.width = "100%";
-    output.style.height = "32px";
-    output.style.fontFamily = "Consolas, monospace";
-    output.style.fontSize = "0.9rem";
-    output.style.fontWeight = "bold";
-    output.style.color = "var(--text-color)";
-    output.style.backgroundColor = "rgba(255, 255, 255, 0.05)";
-    output.style.border = "2px solid var(--border-color)";
-    output.style.borderRadius = "var(--border-radius)";
-    output.style.padding = "0 var(--spacing-sm)";
-    output.style.cursor = "pointer";
-    output.title = "Click to copy";
-    
-    // Обработчик клика для копирования
-    output.addEventListener("click", function() {
-        this.select();
-        this.setSelectionRange(0, 99999); // Для мобильных устройств
-        try {
-            document.execCommand("copy");
-            // Отметить, что работа завершена после копирования
-            if (window.ChangeTracker) {
-                window.ChangeTracker.markCompleted("q3gfx");
-            }
-        } catch (err) {
-            // Игнорировать ошибки копирования
-        }
-    });
-    
-    // Обработчик копирования через Ctrl+C
-    output.addEventListener("copy", function() {
-        // Отметить, что работа завершена после копирования
-        if (window.ChangeTracker) {
-            window.ChangeTracker.markCompleted("q3gfx");
-        }
-    });
-    
-    panel.appendChild(output);
-
-    ui.container.appendChild(panel);
-}
-
-function MakeSelect()
-{
-    var select = document.createElement("select");
-    select.style.minWidth = "150px";
-    select.style.height = "32px";
-    select.style.fontFamily = "Consolas, monospace";
-    select.style.fontSize = "0.85rem";
-    select.style.fontWeight = "bold";
-    select.style.backgroundColor = "rgba(0, 0, 0, 0.8)";
-    select.style.border = "2px solid var(--border-color)";
-    select.style.borderRadius = "var(--border-radius)";
-    select.style.color = "var(--text-color)";
-    select.style.padding = "0 var(--spacing-sm)";
-    select.style.cursor = "pointer";
-    return select;
-}
-
-function MakeOption(text)
-{
-    var option = document.createElement("option");
-    option.innerText = text;
-    return option;
-}
-
-function MakeButton(text, handler)
-{
-    var button = document.createElement("button");
-    button.type = "button";
-    button.textContent = text;
-    button.className = "q3gfx-panel-button";
-    button.onclick = handler;
-    return button;
-}
-
-function MakeColoredButton(text, font, back, handler)
-{
-    var color = document.createElement("button");
-    color.type = "button";
-    color.className = "q3gfx-panel-button";
-    color.onclick = handler;
-    color.style.backgroundColor = font;
-    color.style.color = back;
-    color.style.width = "32px";
-    color.style.height = "32px";
-    color.style.minWidth = "32px";
-    color.style.padding = "0";
-    color.style.display = "flex";
-    color.style.alignItems = "center";
-    color.style.justifyContent = "center";
-    color.title = text; // Show text on hover
-    return color;
-}
-
-function MakeRGBButton(context, text, handler)
-{
-    var button = MakeButton(text, handler);
-    var rgb = document.createElement("input");
-    rgb.type = "color";
-    rgb.value = "#000000";
-    rgb.style.display = "none";
-    rgb.oninput = function() { handler(rgb.value.substring(1)); };
-
-    button.appendChild(rgb);
-    button.onclick = function() 
-    { 
-        rgb.click();
-        rgb.dispatchEvent(new Event('input'));
-    };
-
-    return button;
-}
-
-function MakeSymbolsButton(context, chr)
-{
-    var image = new Image();
-    image.className = "q3gfx-symbols-button";
-    var imagePath = MakeResourcePath(context, "chr_" + chr + ".png");
-    
-    image.onclick = MakeSymbolHandler(context, chr);
-    image.alt = "Symbol " + chr;
-    image.title = "Symbol " + chr;
-    
-    // Set initial styles before loading
-    image.style.width = "24px";
-    image.style.height = "24px";
-    image.style.objectFit = "contain";
-    image.style.display = "inline-block";
-    image.style.verticalAlign = "middle";
-    image.style.backgroundColor = "rgba(255, 255, 255, 0)";
-    image.style.imageRendering = "pixelated";
-    image.style.imageRendering = "-moz-crisp-edges";
-    image.style.imageRendering = "crisp-edges";
-    image.style.filter = "brightness(0) invert(1)";
-    
-    image.onerror = function() {
-        image.style.backgroundColor = "rgba(255, 0, 0, 0.3)";
-        image.style.border = "2px solid #ff0000";
-    };
-    
-    image.onload = function() {
-        image.style.width = "24px";
-        image.style.height = "24px";
-        image.style.objectFit = "contain";
-        image.style.display = "inline-block";
-        image.style.opacity = "1";
-        image.style.visibility = "visible";
-    };
-    
-    // Load image after setting up handlers
-    image.src = imagePath;
-    
-    return image;
-}
-
-function MakeTagHandler(context, tag) 
-{ 
-    return function(){ AddTag(context, tag); };  
-}
-
-function MakeSymbolHandler(context, symbol) 
-{ 
-    return function(){ 
-        InjectTagToNickname(context, String.fromCodePoint(symbol));
-        // Отметить изменения
-        if (window.ChangeTracker) {
-            window.ChangeTracker.markChanges('q3gfx');
-        }
-    };  
-}
-
-function MakePanel2Div()
-{
-    var div = document.createElement("div");
-    div.style.display = "none";
-    div.style.flexWrap = "wrap";
-    div.style.gap = "var(--spacing-sm)";
-    div.style.marginBottom = "var(--spacing-md)";
-    div.style.flexDirection = "row";
-    return div;
-}
-
-function MarkNickname(context, valid)
-{
-    var textbox = context.ui.nickname;
-    textbox.style.borderColor = (valid ? "var(--border-color)" : "#ff0000");
-}
-
-// ====================
-//   Controls
-
-function OnChangeNickname(context)
-{
-    ReparseNickname(context);
-    if (!context.current.validate(context.nickname))
-        MarkNickname(context, false);
-    UpdateScene(context);
-    // Отметить изменения
-    if (window.ChangeTracker) {
-        window.ChangeTracker.markChanges('q3gfx');
-    }
-}
-
-function OnChangeMode(context)
-{
-    SwitchToSelectedMode(context);
-    LoadCurrentMode(context);
-    // Отметить изменения
-    if (window.ChangeTracker) {
-        window.ChangeTracker.markChanges('q3gfx');
-    }
-}
-
-function OnChangeBackground(context)
-{
-    SwitchToSelectedBackground(context);
-    UpdateScene(context);
-    // Отметить изменения
-    if (window.ChangeTracker) {
-        window.ChangeTracker.markChanges('q3gfx');
-    }
-}
-
-function SwitchToSelectedMode(context)
-{
-    var selected = context.ui.mode.value;
-    var modes = context.modes;
-    
-    for (var i = 0; i < modes.length; i++)
-    {
-        if (modes[i].name == selected)
-        {
-            if (modes[i] == context.current)
-                return;
-
-            context.current.ui.div.style.display = 'none';
-            context.current = modes[i];
-            break;
-        }
-    }
-}
-
-function SwitchToSelectedBackground(context)
-{
-    var selected = context.ui.background.value;
-    var background = context.current.background;
-
-    for (var i = 0; i < background.length; i++)
-    {
-        if (background[i].name == selected)
-        {
-            if (background[i].hasOwnProperty("image"))
-            {
-                context.background = background[i].image;
-                return;
-            }
-        }
-    }
-}
-
-function EnsureBackgroundImageLoaded(context)
-{
-    if (context.hasOwnProperty("background"))
-        return;
-    
-    SwitchToSelectedBackground(context);
-}
-
-function IsValidVQ3Name(nickname)
-{
-    var valid = false;
-
-    for (var i = 0; i < nickname.length; i++)
-    {
-        var code = nickname[i].charCodeAt(0);
-        
-        if (code == 0 || code == 10 || code == 13)
-            return false;
-
-        if (!valid && code >= 32)
-            valid = true;
-
-        if (IsBadQ3Char(code))
-            return false;
+        return [(h + 360) % 360, max ? d / max : 0, max];
     }
 
-    return valid;
-}
+    // ====================
+    //   Parser (same rules as ospstr_build_commands)
 
-function IsValidCPMAName(nickname)
-{
-    for (var i = 0; i < nickname.length; i++)
-    {
-        var code = nickname[i].charCodeAt(0);
-        if (code < 32 || code >= 127)
-            return false;
-
-        if (IsBadQ3Char(code))
-            return false;
-    }
-
-    return IsValidVQ3Name(nickname);
-}
-
-function IsBadQ3Char(code)
-{
-    if (code == "%".charCodeAt(0) || code == "\\".charCodeAt(0) || code == ";".charCodeAt(0))
-        return true;
-    
-    return false;
-}
-
-function LoadNickname(context)
-{
-    var nickname = context.ui.nickname.value;
-    var shrinked = context.current.shrink(nickname);
-    shrinked = TransformTopCodeChars(shrinked);
-    MarkNickname(context, (shrinked == nickname));
-    context.ui.output.value = "\\name \"" + shrinked + "\"";
-    context.nickname = shrinked;
-}
-
-function TransformTopCodeChars(nickname)
-{
-    var transformed = "";
-    for (var i = 0; i < nickname.length; i++)
-    {
-        var code = nickname[i].charCodeAt(0);
-        transformed += (code > 127 ? "." : nickname[i]);
-
-    }
-    return transformed;
-}
-
-// ====================
-//   Modes
-
-function InitializeModes(context, params, ui)
-{
-    var index = 0;
-    context.modes = [];
-
-    for (var i = 0, a = 0; i < params.modes.length; i++)
-    {
-        var settings = params.modes[i];
-        var mode = { ui:{div:MakePanel2Div()}, background:[], index:a };
-
-        if (settings.mode == "vq3")
-        {
-            mode.name = "VQ3 (default)";
-            mode.parser = ParseGFX_VQ3Style;
-            mode.validate = IsValidVQ3Name;
-            mode.shrink = ShrinkVQ3Name;
-            CreateVQ3Panel(context, mode);
-        }
-        else if (settings.mode == "osp")
-        {
-            mode.name = "OSP Mode";
-            mode.parser = ParseGFX_OSPStyle;
-            mode.validate = IsValidVQ3Name;
-            mode.shrink = ShrinkVQ3Name;
-            CreateOSPPanel(context, mode);
-        }
-        else if (settings.mode == "cpma")
-        {
-            mode.name = "CPMA Mode";
-            mode.parser = ParseGFX_CPMAStyle;
-            mode.validate = IsValidCPMAName;
-            mode.shrink = ShrinkCPMAName;
-            CreateCPMAPanel(context, mode);
-        }
-        else
-        {
-            continue;
-        }
-        
-        context.ui.panel2.appendChild(mode.ui.div);
-
-        for (var b = 0; b < settings.maps.length; b++)
-        {
-            mode.background[b] = { 
-                path: settings.maps[b].image, 
-                name: settings.maps[b].name 
-            };
-
-            function OnLoadImageForMode(result)
-            {
-                if (result.error != 'success')
-                    return;
-                
-                result.context.image = result.image;
-                EnsureBackgroundImageLoaded(context);
-            }
-
-            AsyncLoadImage(mode.background[b], MakeResourcePath(context, settings.maps[b].image), OnLoadImageForMode);
-        }
-        
-        context.ui.mode.appendChild(MakeOption(mode.name));
-
-        if (settings.hasOwnProperty("default") && settings.default)
-        {
-            index = a;
-            context.current = mode;
-        }
-
-        context.modes[a++] = mode;
-    }
-
-    if (!context.hasOwnProperty("current"))
-    {
-        if (!context.modes.length)
-            alert("Error, modules aren't configurated");
-        context.current = context.modes[0];
-    }
-
-    context.ui.mode.selectedIndex = index;
-    
-    CreateSymbolsPanel(context, ui);
-    
-    // Show panel2 container
-    if (context.ui.panel2) {
-        context.ui.panel2.style.display = 'block';
-    }
-    
-    LoadCurrentMode(context);
-    
-    // Ensure panel2 is visible after loading
-    if (context.ui.panel2) {
-        context.ui.panel2.style.display = 'block';
-    }
-}
-
-function LoadCurrentMode(context)
-{
-    var mode = context.current;
-    var background = mode.background;
-
-    // Ensure panel2 container is visible
-    if (context.ui.panel2) {
-        context.ui.panel2.style.display = 'block';
-    }
-
-    // Display current mode bar
-    if (mode.ui && mode.ui.div) {
-        mode.ui.div.style.display = 'flex';
-    }
-    ShowSymbolsPanel(context, false);
-
-    // Load new background list
-    context.ui.background.innerHTML = "";
-    for (var i = 0; i < background.length; i++)
-        context.ui.background.appendChild(MakeOption(background[i].name));
-
-    SwitchToSelectedBackground(context);
-    ReparseNickname(context);
-    if (!mode.validate(context.nickname))
-        MarkNickname(context, false);
-}
-
-function CreateSymbolsPanel(context, ui)
-{
-    var panel = ui.symbols = MakePanel2Div();
-
-    var button = MakeButton("Back", function() { ShowSymbolsPanel(context, false); });
-    panel.appendChild(button);
-
-    panel.appendChild(MakeSymbolsButton(context, 1));
-    panel.appendChild(MakeSymbolsButton(context, 2));
-    panel.appendChild(MakeSymbolsButton(context, 3));
-    panel.appendChild(MakeSymbolsButton(context, 4));
-    panel.appendChild(MakeSymbolsButton(context, 7));
-    panel.appendChild(MakeSymbolsButton(context, 8));
-    panel.appendChild(MakeSymbolsButton(context, 9));
-    panel.appendChild(MakeSymbolsButton(context, 11));
-    panel.appendChild(MakeSymbolsButton(context, 14));
-    panel.appendChild(MakeSymbolsButton(context, 16));
-    panel.appendChild(MakeSymbolsButton(context, 17));
-    panel.appendChild(MakeSymbolsButton(context, 18));
-    panel.appendChild(MakeSymbolsButton(context, 19));
-    panel.appendChild(MakeSymbolsButton(context, 20));
-    panel.appendChild(MakeSymbolsButton(context, 21));
-    panel.appendChild(MakeSymbolsButton(context, 23));
-    panel.appendChild(MakeSymbolsButton(context, 24));
-    panel.appendChild(MakeSymbolsButton(context, 25));
-    panel.appendChild(MakeSymbolsButton(context, 26));
-    panel.appendChild(MakeSymbolsButton(context, 27));
-    panel.appendChild(MakeSymbolsButton(context, 29));
-    panel.appendChild(MakeSymbolsButton(context, 30));
-    panel.appendChild(MakeSymbolsButton(context, 31));
-    panel.appendChild(MakeSymbolsButton(context, 127));
-    
-    panel.style.display = 'none';
-
-    ui.panel2.appendChild(panel);
-}
-
-function CreateVQ3Panel(context, mode)
-{
-    var panel = mode.ui.div;
-    
-    var blink = MakeButton("Symbols", function() { ShowSymbolsPanel(context, true); });
-    panel.appendChild(blink);
-
-    panel.appendChild(MakeColoredButton("^0", "#000000", "white", MakeTagHandler(context, "^0")));
-    panel.appendChild(MakeColoredButton("^1", "#ff0000", "white", MakeTagHandler(context, "^1")));
-    panel.appendChild(MakeColoredButton("^2", "#00ff00", "black", MakeTagHandler(context, "^2")));
-    panel.appendChild(MakeColoredButton("^3", "#ffff00", "black", MakeTagHandler(context, "^3")));
-    panel.appendChild(MakeColoredButton("^4", "#0000ff", "white", MakeTagHandler(context, "^4")));
-    panel.appendChild(MakeColoredButton("^5", "#00ffff", "black", MakeTagHandler(context, "^5")));
-    panel.appendChild(MakeColoredButton("^6", "#ff00ff", "white", MakeTagHandler(context, "^6")));
-    panel.appendChild(MakeColoredButton("^7", "#ffffff", "black", MakeTagHandler(context, "^7")));
-}
-
-function CreateOSPPanel(context, mode)
-{
-    var panel = mode.ui.div;
-
-    var blink = MakeButton("Symbols", function() { ShowSymbolsPanel(context, true); });
-    panel.appendChild(blink);
-
-    panel.appendChild(MakeColoredButton("^0", "#000000", "white", MakeTagHandler(context, "^0")));
-    panel.appendChild(MakeColoredButton("^1", "#ff0000", "white", MakeTagHandler(context, "^1")));
-    panel.appendChild(MakeColoredButton("^2", "#00ff00", "black", MakeTagHandler(context, "^2")));
-    panel.appendChild(MakeColoredButton("^3", "#ffff00", "black", MakeTagHandler(context, "^3")));
-    panel.appendChild(MakeColoredButton("^4", "#0000ff", "white", MakeTagHandler(context, "^4")));
-    panel.appendChild(MakeColoredButton("^5", "#00ffff", "black", MakeTagHandler(context, "^5")));
-    panel.appendChild(MakeColoredButton("^6", "#ff00ff", "white", MakeTagHandler(context, "^6")));
-    panel.appendChild(MakeColoredButton("^7", "#ffffff", "black", MakeTagHandler(context, "^7")));
-    panel.appendChild(MakeColoredButton("^8", "#ff8800", "black", MakeTagHandler(context, "^8")));
-    panel.appendChild(MakeColoredButton("^9", "#888888", "white", MakeTagHandler(context, "^9")));
-
-    var blink = MakeButton("Fast Fading", MakeTagHandler(context, "^b"));
-    panel.appendChild(blink);
-
-    blink = MakeButton("Slow Fading", MakeTagHandler(context, "^B"));
-    panel.appendChild(blink);
-
-    var half1 = MakeButton("Layer #1", MakeTagHandler(context, "^f"));
-    panel.appendChild(half1);
-
-    var half2 = MakeButton("Layer #2", MakeTagHandler(context, "^F"));
-    panel.appendChild(half2);
-
-    var rgb = MakeRGBButton(context, "RGB Front", function(rgb) { ApplyRGBFront(context, rgb); });
-    panel.appendChild(rgb);
-
-    var rgb2 = MakeRGBButton(context, "RGB Back", function(rgb) { ApplyRGBBackground(context, rgb); });
-    panel.appendChild(rgb2);
-
-    var stop = MakeButton("Stop Effect", MakeTagHandler(context, "^N"));
-    panel.appendChild(stop);
-}
-
-function CreateCPMAPanel(context, mode)
-{
-    var panel = mode.ui.div;
-    panel.appendChild(MakeColoredButton("^0", "#000", "white", MakeTagHandler(context, "^0")));
-    panel.appendChild(MakeColoredButton("^1", "#f00", "white", MakeTagHandler(context, "^1")));
-    panel.appendChild(MakeColoredButton("^2", "#0f0", "black", MakeTagHandler(context, "^2")));
-    panel.appendChild(MakeColoredButton("^3", "yellow", "black", MakeTagHandler(context, "^3")));
-    panel.appendChild(MakeColoredButton("^4", "#00f", "white", MakeTagHandler(context, "^4")));
-    panel.appendChild(MakeColoredButton("^5", "aqua", "black", MakeTagHandler(context, "^5")));
-    panel.appendChild(MakeColoredButton("^6", "magenta", "white", MakeTagHandler(context, "^6")));
-    panel.appendChild(MakeColoredButton("^7", "#bbb", "white", MakeTagHandler(context, "^7")));
-    panel.appendChild(MakeColoredButton("^8", "#888", "black", MakeTagHandler(context, "^8")));
-    panel.appendChild(MakeColoredButton("^9", "#77c", "white", MakeTagHandler(context, "^9")));
-    panel.appendChild(MakeColoredButton("a", "#f00", "white", MakeTagHandler(context, "^a")));
-    panel.appendChild(MakeColoredButton("b", "#f40", "white", MakeTagHandler(context, "^b")));
-    panel.appendChild(MakeColoredButton("c", "#f80", "black", MakeTagHandler(context, "^c")));
-    panel.appendChild(MakeColoredButton("d", "#fc0", "black", MakeTagHandler(context, "^d")));
-    panel.appendChild(MakeColoredButton("e", "#ff0", "black", MakeTagHandler(context, "^e")));
-    panel.appendChild(MakeColoredButton("f", "#cf0", "black", MakeTagHandler(context, "^f")));
-    panel.appendChild(MakeColoredButton("g", "#8f0", "black", MakeTagHandler(context, "^g")));
-    panel.appendChild(MakeColoredButton("h", "#4f0", "black", MakeTagHandler(context, "^h")));
-    panel.appendChild(MakeColoredButton("i", "#0f0", "black", MakeTagHandler(context, "^i")));
-    panel.appendChild(MakeColoredButton("j", "#0f4", "black", MakeTagHandler(context, "^j")));
-    panel.appendChild(MakeColoredButton("k", "#0f8", "black", MakeTagHandler(context, "^k")));
-    panel.appendChild(MakeColoredButton("l", "#0fc", "black", MakeTagHandler(context, "^l")));
-    panel.appendChild(MakeColoredButton("m", "#0ff", "black", MakeTagHandler(context, "^m")));
-    panel.appendChild(MakeColoredButton("n", "#0cf", "black", MakeTagHandler(context, "^n")));
-    panel.appendChild(MakeColoredButton("o", "#08f", "white", MakeTagHandler(context, "^o")));
-    panel.appendChild(MakeColoredButton("p", "#04f", "white", MakeTagHandler(context, "^p")));
-    panel.appendChild(MakeColoredButton("q", "#00f", "white", MakeTagHandler(context, "^q")));
-    panel.appendChild(MakeColoredButton("r", "#40f", "white", MakeTagHandler(context, "^r")));
-    panel.appendChild(MakeColoredButton("s", "#80f", "black", MakeTagHandler(context, "^s")));
-    panel.appendChild(MakeColoredButton("t", "#c0f", "black", MakeTagHandler(context, "^t")));
-    panel.appendChild(MakeColoredButton("u", "#f0f", "white", MakeTagHandler(context, "^u")));
-    panel.appendChild(MakeColoredButton("v", "#f0c", "white", MakeTagHandler(context, "^v")));
-    panel.appendChild(MakeColoredButton("w", "#f08", "white", MakeTagHandler(context, "^w")));
-    panel.appendChild(MakeColoredButton("x", "#f04", "white", MakeTagHandler(context, "^x")));
-    panel.appendChild(MakeColoredButton("y", "#666", "white", MakeTagHandler(context, "^y")));
-    panel.appendChild(MakeColoredButton("z", "#aaa", "black", MakeTagHandler(context, "^z")));
-}
-
-// ====================
-//   Panel controls
-
-function AddTag(context, tag)
-{
-    if (tag.length >= 1 && tag[0] != '^')
-        tag = '^' + tag;
-    InjectTagToNickname(context, tag);
-    // Отметить изменения
-    if (window.ChangeTracker) {
-        window.ChangeTracker.markChanges('q3gfx');
-    }
-}
-
-function AddSelectedTag(context, tag)
-{
-    var nickname = context.ui.nickname;
-    var pos = nickname.selectionStart;
-    AddTag(context, tag);
-    nickname.selectionEnd = nickname.selectionStart;
-    nickname.selectionStart = pos;
-    nickname.focus();
-}
-
-function ApplyRGBFront(context, rgb)
-{
-    var nickname = context.ui.nickname;
-    var value = nickname.value;
-    var pos = nickname.selectionStart;
-    var end = nickname.selectionEnd;
-
-    if (end == pos)
-    {
-        AddSelectedTag(context, "^x" + rgb + "^n");
-        // Отметить изменения
-        if (window.ChangeTracker) {
-            window.ChangeTracker.markChanges('q3gfx');
-        }
-        return;
-    }
-    
-    nickname.value = value.slice(0, pos) + value.slice(end);
-    nickname.selectionStart = pos;
-    nickname.selectionEnd = pos;
-
-    AddSelectedTag(context, "^x" + rgb + "^n");
-    // Отметить изменения
-    if (window.ChangeTracker) {
-        window.ChangeTracker.markChanges('q3gfx');
-    }
-}
-
-function ApplyRGBBackground(context, rgb)
-{
-    var nickname = context.ui.nickname;
-    var value = nickname.value;
-    var pos = nickname.selectionStart;
-    var end = nickname.selectionEnd;
-
-    if (end == pos)
-    {
-        AddSelectedTag(context, "^x" + rgb);
-        // Отметить изменения
-        if (window.ChangeTracker) {
-            window.ChangeTracker.markChanges('q3gfx');
-        }
-        return;
-    }
-    
-    nickname.value = value.slice(0, pos) + value.slice(end);
-    nickname.selectionStart = pos;
-    nickname.selectionEnd = pos;
-
-    AddSelectedTag(context, "^x" + rgb);
-    // Отметить изменения
-    if (window.ChangeTracker) {
-        window.ChangeTracker.markChanges('q3gfx');
-    }
-}
-
-function InjectTagToNickname(context, tag)
-{
-    var nickname = context.ui.nickname;
-    var value = nickname.value;
-    var pos = nickname.selectionStart;
-    nickname.value = InjectStringToString(value, pos, tag);
-    nickname.selectionStart = pos + tag.length;
-    nickname.selectionEnd = nickname.selectionStart;
-    nickname.focus();
-    nickname.dispatchEvent(new Event('input'));
-}
-
-function InjectStringToString(src, pos, str)
-{
-    return src.slice(0, pos) + str + src.slice(pos);
-}
-
-function GetSelectedText(elem)
-{
-    return elem.value.substring(elem.selectionStart, elem.selectionEnd);
-}
-
-function ShowSymbolsPanel(context, show)
-{
-    var mode = context.current;
-    var ui = context.ui;
-    if (show)
-    {
-        if (mode.ui && mode.ui.div) {
-            mode.ui.div.style.display = 'none';
-        }
-        if (ui.symbols) {
-            ui.symbols.style.display = 'flex';
-        }
-    }
-    else
-    {
-        if (mode.ui && mode.ui.div) {
-            mode.ui.div.style.display = 'flex';
-        }
-        if (ui.symbols) {
-            ui.symbols.style.display = 'none';
-        }
-    }
-}
-
-// ====================
-//   GFX
-
-function LoadSymbolsMap(context, params)
-{
-    context.map = []; // 0 - background, 1 - front
-    for (var i = 0; i < 2; i++)
-    {
-        var entry = {};
-        entry.canvas = document.createElement("canvas");
-        entry.canvas.width = entry.canvas.height = 64 * 16;
-        entry.ctx2d = entry.canvas.getContext("2d");
-        entry.color = "";
-        context.map[i] = entry;
-    }
-
-    AsyncLoadImage(context, MakeResourcePath(context, params.symbolsMap), function(result)
-        {
-            if (result.error != "success")
-                return;
-            
-            for (var i = 0; i < 2; i++)
-            {
-                var entry = context.map[i];
-                var ctx2d = entry.ctx2d;
-                ctx2d.drawImage(result.image, 0, 0, 64 * 16, 64 * 16);
-                ctx2d.fillStyle = entry.color;
-                ctx2d.globalCompositeOperation = "source-in";
-                ctx2d.fillRect(0, 0, 64 * 16, 64 * 16);
-                ctx2d.globalCompositeOperation = "source-over";
-            }
-
-            context.symbols = result.image;
-        }
-    );
-}
-
-// Text compiler for font rendering (from Q3GFX2)
-function Q3GFX_CompileText(text) {
-    var commands = [];
-    var i = 0;
-    var command = false;
-    var color = [255, 255, 255, 255];
-    var blink = 0;
-    var bold = false;
-    var fade = false;
-    var fast = false;
-    
-    for (i = 0; i < text.length; i++) {
-        var chr = text.charAt(i);
-        
-        if (command) {
-            if (chr === '^') {
-                // Double ^ means literal ^
-                commands.push({type: 'CHAR', value: '^', color: [color[0], color[1], color[2], color[3]], blink: blink, bold: bold, fade: fade, fast: fast});
-                command = false;
-                continue;
-            }
-            
-            // Parse color code first (before effects, to handle ^0 correctly)
-            if (chr >= '0' && chr <= '9') {
-                var colorIndex = parseInt(chr);
-                color = Q3GFX_GetColor(colorIndex);
-                command = false;
-                continue;
-            }
-            // Parse effects
-            else if (chr === 'b') {
-                blink = 1; // Fast blinking
-                fast = true;
-            } else if (chr === 'B') {
-                blink = 2; // Slow blinking
-                bold = true;
-            } else if (chr === 'f') {
-                fade = true;
-            } else if (chr === 'F') {
-                fast = true;
-            } else if (chr === 'n' || chr === 'N') {
-                // Reset effects
-                blink = 0;
-                bold = false;
-                fade = false;
-                fast = false;
-                color = [255, 255, 255, 255];
-            } else if (chr >= 'a' && chr <= 'z') {
-                color = Q3GFX_GetColorAlpha(chr);
-            } else if (chr === 'x' || chr === 'X') {
-                // RGB color (^xRRGGBB)
-                if (i + 6 < text.length) {
-                    var rgb = text.substring(i + 1, i + 7);
-                    if (/^[0-9A-Fa-f]{6}$/.test(rgb)) {
-                        color = [
-                            parseInt(rgb.substring(0, 2), 16),
-                            parseInt(rgb.substring(2, 4), 16),
-                            parseInt(rgb.substring(4, 6), 16),
-                            255
-                        ];
-                        i += 6;
+    function parseNick(src, time) {
+        var out = [], color = [1, 1, 1], shadow = [0, 0, 0], alpha = 1, back = null, i = 0, b;
+        while (i < src.length) {
+            var c = src[i], n = src[i + 1];
+            if (c === '^' && n && n !== '^') {
+                if (n === 'f' || n === 'F') {
+                    i += 2;
+                    var hideNow = n === 'f' ? (time & 0x3ff) >= 512 : (time & 0x3ff) < 512;
+                    var stopper = n === 'f' ? 'F' : 'f';
+                    if (hideNow) {
+                        while (i < src.length && !(src[i] === '^' && (src[i + 1] === 'N' || src[i + 1] === stopper))) i++;
                     }
+                    continue;
+                }
+                if (n === 'b' || n === 'B') {
+                    if (back) color = back;
+                    b = time & 0x7ff;
+                    if (b > 1024) b = ~b & 0x7ff;
+                    alpha = n === 'b' ? b / 1024 : b / 1463 + 0.3;
+                    i += 2;
+                    continue;
+                }
+                if (n === 'n' || n === 'N') {
+                    alpha = 1;
+                    if (back) color = back;
+                    i += 2;
+                    continue;
+                }
+                if ((n === 'x' || n === 'X') && isHex6(src.substr(i + 2, 6))) {
+                    back = shadow = hexToRgb(src.substr(i + 2, 6));
+                    i += 8;
+                    continue;
+                }
+                if (isPaletteChar(n)) color = codeColor(n);
+                i += 2;
+                continue;
+            }
+            out.push({ ch: c, index: i, color: color, shadow: shadow, alpha: Math.min(1, alpha) });
+            i++;
+        }
+        return out;
+    }
+
+    function hasAnimation(src) {
+        return /\^[bBfF]/.test(src);
+    }
+
+    // Tokenizer for the highlighted editor and code edits: [{text, code: bool}]
+    function tokenize(src) {
+        var tokens = [], i = 0;
+        while (i < src.length) {
+            if (src[i] === '^' && i + 1 < src.length && src[i + 1] !== '^') {
+                var len = ((src[i + 1] === 'x' || src[i + 1] === 'X') && isHex6(src.substr(i + 2, 6))) ? 8 : 2;
+                tokens.push({ text: src.substr(i, len), code: true, at: i });
+                i += len;
+            } else {
+                tokens.push({ text: src[i], code: false, at: i });
+                i++;
+            }
+        }
+        return tokens;
+    }
+
+    // ====================
+    //   Nick model
+    //
+    // A nick is kept as a list of letters, each with its text color and shadow color,
+    // plus effect codes (^b ^B ^f ^F ^N) between them. Edits change the letters and
+    // serialize() writes the codes back, simulating the game state as it goes:
+    //   ^c          text color, shadow untouched
+    //   ^xRRGGBB    shadow color only (it also becomes the "back" color)
+    //   ^n ^b ^B    text color = back color, if ^x was used before
+    // So a hex text color is ^xTEXT^n (shadow becomes TEXT too) and, to keep another
+    // shadow, ^xTEXT^n^xSHADOW.
+
+    var DEFAULT_TEXT = 'ffffff', DEFAULT_SHADOW = '000000';
+    var PALETTE_BY_HEX = {};
+    ('0123456789' + PALETTE_LETTERS).split('').forEach(function(ch) {
+        var h = rgbToHex(codeColor(ch));
+        if (!PALETTE_BY_HEX[h]) PALETTE_BY_HEX[h] = ch;
+    });
+
+    function buildModel(src) {
+        var items = [], color = { hex: DEFAULT_TEXT, code: null }, shadow = DEFAULT_SHADOW, back = null;
+        var fade = null, afterX = false;
+        tokenize(src).forEach(function(t) {
+            if (!t.code) {
+                items.push({ ch: t.text, at: t.at, color: color, shadow: shadow });
+                afterX = false;
+                return;
+            }
+            var c = t.text[1];
+            if (t.text.length === 8) {
+                back = shadow = t.text.substr(2).toLowerCase();
+                afterX = true;
+                return;
+            }
+            if (c === 'n' || c === 'N') {
+                if (back) color = { hex: back, code: null };
+                // ^n right after ^x is part of a hex color; keep it only when it ends a fade
+                if (fade || !afterX) items.push({ fx: '^N' });
+                fade = null;
+            } else if (c === 'b' || c === 'B') {
+                if (back) color = { hex: back, code: null };
+                items.push({ fx: t.text });
+                fade = c;
+            } else if (c === 'f' || c === 'F') {
+                items.push({ fx: t.text });
+            } else if (isPaletteChar(c)) {
+                color = { hex: rgbToHex(codeColor(c)), code: c };
+            }
+            afterX = false;
+        });
+        return items;
+    }
+
+    function serialize(items) {
+        var out = '', color = DEFAULT_TEXT, shadow = DEFAULT_SHADOW, back = null, fade = null, pre = [], pos = [];
+        items.forEach(function(it) {
+            if (it.fx) {
+                var f = it.fx[1];
+                out += it.fx;
+                if ('nNbB'.indexOf(f) >= 0 && back) color = back;
+                if (f === 'b' || f === 'B') fade = f;
+                if (f === 'n' || f === 'N') fade = null;
+                return;
+            }
+            pre.push(out.length);
+            if (it.ch !== ' ') {
+                var wantC = it.color.hex, wantS = it.shadow;
+                var code = it.color.code || PALETTE_BY_HEX[wantC];
+                if (color !== wantC) {
+                    if (code) {
+                        out += '^' + code;
+                    } else {
+                        // ^n would stop a fade, so inside one the fade code itself applies the color
+                        out += '^x' + wantC + (fade ? '^' + fade : '^n');
+                        shadow = back = wantC;
+                    }
+                    color = wantC;
+                }
+                if (shadow !== wantS) {
+                    out += '^x' + wantS;
+                    shadow = back = wantS;
                 }
             }
-            
-            command = false;
-            continue;
-        }
-        
-        if (chr === '^') {
-            command = true;
-            continue;
-        }
-        
-        commands.push({
-            type: 'CHAR',
-            value: chr,
-            color: [color[0], color[1], color[2], color[3]],
-            blink: blink,
-            bold: bold,
-            fade: fade,
-            fast: fast
+            pos.push(out.length);
+            out += it.ch;
+        });
+        return { text: out, pre: pre, pos: pos };
+    }
+
+    // Indices (in the letter list) of the letters whose source position is in [s, e)
+    function lettersIn(items, s, e) {
+        var k = -1, list = [];
+        items.forEach(function(it) {
+            if (it.fx) return;
+            k++;
+            if (it.at >= s && it.at < e) list.push(k);
+        });
+        return list;
+    }
+
+    function stripAllCodes(s) {
+        return tokenize(s).filter(function(t) { return !t.code; }).map(function(t) { return t.text; }).join('');
+    }
+
+    // ====================
+    //   Fonts
+
+    var fontCache = {};
+
+    function loadImage(path) {
+        return new Promise(function(resolve) {
+            if (/\.tga$/i.test(path) && typeof TGA !== 'undefined') {
+                fetch(path).then(function(r) { return r.ok ? r.arrayBuffer() : null; }).then(function(buf) {
+                    if (!buf) return resolve(null);
+                    try {
+                        var tga = new TGA();
+                        tga.load(new Uint8Array(buf));
+                        resolve(tga.getCanvas());
+                    } catch (e) { resolve(null); }
+                }).catch(function() { resolve(null); });
+                return;
+            }
+            var img = new Image();
+            img.onload = function() { resolve(img); };
+            img.onerror = function() { resolve(null); };
+            img.src = path;
         });
     }
-    
-    return commands;
-}
 
-// Get color by index (VQ3/OSP style)
-function Q3GFX_GetColor(index) {
-    var colors = [
-        [0, 0, 0, 255],       // 0 - black
-        [255, 0, 0, 255],     // 1 - red
-        [0, 255, 0, 255],     // 2 - green
-        [255, 255, 0, 255],   // 3 - yellow
-        [0, 0, 255, 255],     // 4 - blue
-        [0, 255, 255, 255],   // 5 - cyan
-        [255, 0, 255, 255],   // 6 - magenta
-        [255, 255, 255, 255], // 7 - white
-        [255, 128, 0, 255],   // 8 - orange (OSP)
-        [128, 128, 128, 255]  // 9 - gray (OSP)
-    ];
-    
-    if (index >= 0 && index < colors.length) {
-        return colors[index];
+    function loadFont(file) {
+        if (fontCache[file]) return fontCache[file];
+        fontCache[file] = fetch(FONT_PATH + file + '.cfg').then(function(r) {
+            if (!r.ok) throw new Error('font ' + file);
+            return r.text();
+        }).then(function(text) {
+            var font = { name: file, metrics: [], images: [] }, imgs = [], fw = 0, fh = 0, cw = 0, ch = 0, inMetrics = false;
+            text.split('\n').forEach(function(line) {
+                line = line.trim();
+                if (!line || line.indexOf('//') === 0) return;
+                var tk = line.split(/\s+/);
+                if (tk[0] === 'img' && tk.length >= 3) {
+                    imgs.push({ path: FONT_PATH + tk[1].replace(/"/g, '').replace(/^gfx\/2d\//, ''), threshold: parseInt(tk[2], 10) || 0 });
+                } else if (tk[0] === 'fnt' && tk.length >= 5) {
+                    fw = +tk[1]; fh = +tk[2]; cw = +tk[3]; ch = +tk[4]; inMetrics = true;
+                } else if (inMetrics && tk.length >= 7) {
+                    var code = (tk[0][0] === "'" && tk[0].length === 3) ? tk[0].charCodeAt(1) : parseInt(tk[0], 10);
+                    if (!(code >= 0 && code < 256)) return;
+                    var x0 = +tk[1], y0 = +tk[2], x1 = +tk[3], w = +tk[4], s1 = +tk[5], s2 = +tk[6];
+                    font.metrics[code] = {
+                        mono: [x0 / fw, y0 / fh, (x0 + cw) / fw, (y0 + ch) / fh],
+                        prop: [(x0 + x1) / fw, y0 / fh, (x0 + x1 + w) / fw, (y0 + ch) / fh],
+                        width: w / cw, space1: s1 / cw, space2: (s2 + w) / cw
+                    };
+                }
+            });
+            imgs.sort(function(a, b) { return a.threshold - b.threshold; });
+            // The biggest image is enough for a web preview
+            return loadImage(imgs[imgs.length - 1].path).then(function(img) {
+                if (!img) throw new Error('font image ' + file);
+                font.image = img;
+                return font;
+            });
+        });
+        fontCache[file].catch(function() { delete fontCache[file]; });
+        return fontCache[file];
     }
-    return [255, 255, 255, 255];
-}
 
-// Get color by alpha code
-function Q3GFX_GetColorAlpha(code) {
-    return [255, 255, 255, 255];
-}
+    function hasGlyph(font, code) {
+        var m = font && font.metrics[code];
+        return !!m && m.mono[2] > m.mono[0];
+    }
 
-// Draw string using OSP2-PBE font system (from Q3GFX2)
-function Q3GFX_DrawString(ctx, x, y, text, color, shadowColor, charWidth, charHeight, maxWidth, flags, font, context) {
-    if (!text || !font) return;
-    
-    var proportional = (flags & DS_PROPORTIONAL) ? true : false;
-    var hcenter = (flags & DS_HCENTER) ? true : false;
-    var shadow = (flags & DS_SHADOW) && shadowColor ? true : false;
-    
-    // Compile text
-    var commands = Q3GFX_CompileText(text);
-    if (commands.length === 0) return;
-    
-    // Get font image
-    var fontImg = Q3GFX_FontManager.getFontImage(font, charHeight);
-    if (!fontImg) return;
-    
-    // Calculate string length for centering
-    var stringLength = 0;
-    if (hcenter) {
-        for (var i = 0; i < commands.length; i++) {
-            if (commands[i].type === 'CHAR') {
-                var charCode = commands[i].value.charCodeAt(0) & 255;
-                var fm = font.metrics[charCode];
-                if (proportional) {
-                    stringLength += fm.space1 * charWidth;
-                    stringLength += fm.space2 * charWidth;
+    // ====================
+    //   Renderer
+
+    var tint = document.createElement('canvas'), tintCtx = tint.getContext('2d');
+
+    function drawGlyph(ctx, img, src, x, y, w, h, color, alpha) {
+        var sw = Math.max(1, Math.ceil(w)), sh = Math.max(1, Math.ceil(h));
+        if (tint.width < sw) tint.width = sw;
+        if (tint.height < sh) tint.height = sh;
+        tintCtx.globalCompositeOperation = 'copy';
+        tintCtx.drawImage(img, src[0] * img.width, src[1] * img.height, (src[2] - src[0]) * img.width, (src[3] - src[1]) * img.height, 0, 0, w, h);
+        tintCtx.globalCompositeOperation = 'source-in';
+        tintCtx.fillStyle = css(color);
+        tintCtx.fillRect(0, 0, sw, sh);
+        ctx.globalAlpha = alpha;
+        ctx.drawImage(tint, 0, 0, sw, sh, x, y, sw, sh);
+        ctx.globalAlpha = 1;
+    }
+
+    function advanceOf(font, code, cw, proportional) {
+        var m = font.metrics[code];
+        if (!m) return cw;
+        return proportional ? (m.space1 + m.space2) * cw : cw;
+    }
+
+    // ====================
+    //   UI helpers
+
+    function el(tag, attrs, children) {
+        var e = document.createElement(tag);
+        Object.keys(attrs || {}).forEach(function(k) {
+            if (k === 'class') e.className = attrs[k];
+            else if (k === 'text') e.textContent = attrs[k];
+            else if (k.indexOf('on') === 0) e.addEventListener(k.substring(2), attrs[k]);
+            else e.setAttribute(k, attrs[k]);
+        });
+        (children || []).forEach(function(c) { if (c) e.appendChild(c); });
+        return e;
+    }
+
+    function injectStyles() {
+        if (document.getElementById('q3gfx-styles')) return;
+        var s = document.createElement('style');
+        s.id = 'q3gfx-styles';
+        s.textContent = [
+            '.nm{--nm-line:rgba(255,255,255,.1);--nm-line2:rgba(255,255,255,.18);--nm-acc:#6366f1;--nm-field:#0c0d10;display:grid;grid-template-columns:minmax(0,1fr) 272px;gap:18px;color:var(--text-color,#e6e6e6);font-size:.85rem;line-height:1.4}',
+            '@media (max-width:860px){.nm{grid-template-columns:minmax(0,1fr)}}',
+            '.nm *{box-sizing:border-box}',
+            '.nm-main,.nm-side{display:flex;flex-direction:column;gap:12px;min-width:0}',
+            '.nm-card{background:rgba(255,255,255,.03);border:1px solid var(--nm-line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:10px}',
+            '.nm-h1{font-size:1.25rem;text-transform:uppercase;letter-spacing:.1em;margin:0 0 4px;font-weight:700}',
+            '.nm-h1 span{color:#818cf8}',
+            '.nm-subtitle{font-size:.8rem;color:rgba(255,255,255,.7);margin:0}',
+            '.nm-title{font-size:.7rem;text-transform:uppercase;letter-spacing:.08em;opacity:.55;margin:0}',
+            '.nm-sub{font-size:.7rem;opacity:.5;margin:2px 0 -4px}',
+            '.nm-note{font-size:.72rem;opacity:.5;margin:0}',
+            '.nm-hint{font-size:.74rem;opacity:.5;margin:-4px 0 0}',
+            '.nm-label{font-size:.75rem;opacity:.6}',
+            '.nm-toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap}',
+            '.nm-spacer{flex:1}',
+            '.nm-preview{position:relative;border-radius:12px;overflow:hidden;border:1px solid var(--nm-line)}',
+            '.nm-canvas{display:block;width:100%;height:190px;cursor:text;touch-action:none}',
+            '.nm-preview-hint{position:absolute;left:12px;bottom:8px;font-size:.7rem;opacity:.35;pointer-events:none}',
+            '.nm-bgs{display:flex;gap:6px;padding:0 4px}',
+            '.nm-bg{width:18px;height:18px;border-radius:50%;border:2px solid var(--nm-line2);cursor:pointer;padding:0}',
+            '.nm-bg.on{border-color:var(--nm-acc);box-shadow:0 0 0 2px rgba(99,102,241,.25)}',
+            '.nm-editor{position:relative;height:46px;border:1px solid var(--nm-line2);border-radius:10px;background:var(--nm-field);overflow:hidden}',
+            '.nm-editor:focus-within{border-color:var(--nm-acc)}',
+            '.nm-editor.bad{border-color:#ff5555}',
+            '.nm-hl,.nm-input{position:absolute;top:0;left:0;bottom:0;right:84px;margin:0;border:0;padding:0 14px;font:500 15px/46px Consolas,"Courier New",monospace;letter-spacing:0;white-space:pre}',
+            '.nm-hl{pointer-events:none;overflow:hidden;color:#fff}',
+            '.nm-hl .c{color:rgba(255,255,255,.3)}',
+            '.nm-hl .sel{background:rgba(99,102,241,.35)}',
+            '.nm-input{width:auto;background:transparent;color:transparent;caret-color:#fff;outline:none}',
+            '.nm-input::selection{background:rgba(99,102,241,.35);color:transparent}',
+            '.nm-meter{position:absolute;right:10px;top:50%;transform:translateY(-50%);width:64px;display:flex;flex-direction:column;align-items:flex-end;gap:4px;font:12px Consolas,monospace;opacity:.75}',
+            '.nm-bar{width:100%;height:3px;border-radius:2px;background:var(--nm-line);overflow:hidden}',
+            '.nm-bar span{display:block;height:100%;background:var(--nm-acc);transition:width .15s}',
+            '.nm-meter.bad{color:#ff7777;opacity:1}.nm-meter.bad .nm-bar span{background:#ff5555}',
+            '.nm-out{display:flex;gap:8px;align-items:stretch}',
+            '.nm-cmd::-webkit-scrollbar{display:none}',
+            '.nm-cmd{flex:1;min-width:0;overflow-x:auto;scrollbar-width:none;white-space:nowrap;font:13px/20px Consolas,monospace;background:rgba(255,255,255,.04);border:1px solid var(--nm-line);border-radius:10px;padding:9px 12px;cursor:text;user-select:text;-webkit-user-select:text}',
+            '.nm-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:rgba(255,255,255,.05);color:inherit;border:1px solid var(--nm-line2);border-radius:8px;padding:7px 12px;font-size:.8rem;cursor:pointer;white-space:nowrap;transition:background .12s,border-color .12s}',
+            '.nm-btn:hover{background:rgba(255,255,255,.1)}',
+            '.nm-icon-btn{padding:7px 9px}',
+            '.nm-ico{display:inline-flex}',
+            '.nm-btn.primary{background:#4f46e5;border-color:#4f46e5;color:#fff}.nm-btn.primary:hover{background:#6366f1}',
+            '.nm-wide{width:100%;padding:9px 12px}',
+            '.nm-apply{display:grid;grid-template-columns:1fr 1fr;gap:6px}',
+            '#q3gfxModal .donation-modal-content{scrollbar-width:none;-ms-overflow-style:none}',
+            '#q3gfxModal .donation-modal-content::-webkit-scrollbar{display:none}',
+            '.nm-row{display:flex;gap:8px;align-items:center}',
+            '.nm-seg{display:flex;padding:3px;gap:3px;background:var(--nm-field);border:1px solid var(--nm-line);border-radius:9px}',
+            '.nm-seg button{flex:1;background:none;border:0;border-radius:6px;color:inherit;padding:6px 8px;font-size:.8rem;cursor:pointer;opacity:.7}',
+            '.nm-seg button.on{background:rgba(255,255,255,.12);opacity:1}',
+            '.nm-switch{display:inline-flex;align-items:center;gap:8px;cursor:pointer;font-size:.8rem;user-select:none}',
+            '.nm-switch-input{position:absolute;opacity:0;pointer-events:none}',
+            '.nm-switch-track{position:relative;width:30px;height:18px;border-radius:9px;background:rgba(255,255,255,.18);transition:background .15s;flex:none}',
+            '.nm-switch-track::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .15s}',
+            '.nm-switch-input:checked+.nm-switch-track{background:var(--nm-acc)}',
+            '.nm-switch-input:checked+.nm-switch-track::after{transform:translateX(12px)}',
+            '.nm-switch-input:focus-visible+.nm-switch-track{outline:2px solid var(--nm-acc);outline-offset:2px}',
+            '.nm-sv{position:relative;height:140px;border-radius:8px;cursor:crosshair;touch-action:none}',
+            '.nm-sv canvas{width:100%;height:100%;display:block;border-radius:8px}',
+            '.nm-knob{position:absolute;width:16px;height:16px;margin:-8px 0 0 -8px;border:2px solid #fff;border-radius:50%;box-shadow:0 0 0 1px rgba(0,0,0,.5),0 1px 4px rgba(0,0,0,.5);pointer-events:none}',
+            '.nm-hue{-webkit-appearance:none;appearance:none;width:100%;height:12px;border-radius:6px;background:linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);outline:none;margin:0}',
+            '.nm-hue::-webkit-slider-thumb{-webkit-appearance:none;width:16px;height:16px;border-radius:50%;background:#fff;border:2px solid rgba(0,0,0,.5);cursor:pointer}',
+            '.nm-hue::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:#fff;border:2px solid rgba(0,0,0,.5);cursor:pointer}',
+            '.nm-swatch{width:34px;height:34px;border-radius:8px;border:1px solid var(--nm-line2);flex:none}',
+            '.nm-hex{flex:1;min-width:0;height:34px;background:var(--nm-field);border:1px solid var(--nm-line2);border-radius:8px;color:inherit;font:13px Consolas,monospace;padding:0 10px}',
+            '.nm-hex:focus{outline:none;border-color:var(--nm-acc)}',
+            '.nm-pal{display:grid;grid-template-columns:repeat(10,1fr);gap:5px}',
+            '.nm-pal + .nm-sub + .nm-pal{grid-template-columns:repeat(11,1fr)}',
+            '.nm-pal button{aspect-ratio:1;border-radius:6px;border:1px solid rgba(255,255,255,.12);cursor:pointer;padding:0;transition:transform .1s}',
+            '.nm-pal button:hover{transform:scale(1.15);border-color:#fff}',
+            '.nm-stop{width:30px;height:30px;flex:none;border-radius:8px;border:2px solid rgba(255,255,255,.3);cursor:pointer;padding:0}',
+            '.nm-stop:hover{border-color:#fff}',
+            '.nm-grad{height:12px;border-radius:6px;flex:1}',
+            '.nm-select{background:var(--nm-field);color:inherit;border:1px solid var(--nm-line2);border-radius:8px;padding:6px 8px;font-size:.8rem}',
+            '.nm-font{min-width:150px}',
+            '.nm-fx-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}',
+            '@media (max-width:700px){.nm-fx-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}',
+            '.nm-fx{display:flex;flex-direction:column;align-items:center;gap:4px;text-align:center;background:rgba(255,255,255,.04);border:1px solid var(--nm-line);border-radius:10px;padding:6px 6px 7px;color:inherit;cursor:pointer;transition:background .12s,border-color .12s}',
+            '.nm-fx:hover{background:rgba(255,255,255,.09);border-color:var(--nm-line2)}',
+            '.nm-fx-demo{flex:none;width:100%;height:24px;border-radius:8px;background:#15171c;display:flex;align-items:center;justify-content:center;font:700 12px Arial Black,Impact,sans-serif;color:#ffd400;text-shadow:2px 2px 0 #000}',
+            '.nm-fx-text{display:flex;flex-direction:column;align-items:center;min-width:0;gap:2px}',
+            '.nm-fx-title{font-size:.74rem}',
+            '.nm-fx-sub{font-size:.64rem;opacity:.5}',
+            '.a-none{color:#bbb}',
+            '.a-fast{animation:nmFast 2.048s linear infinite}',
+            '.a-slow{animation:nmSlow 2.048s linear infinite}',
+            '.a-l1{animation:nmL1 1.024s steps(1) infinite}',
+            '.a-l2{animation:nmL2 1.024s steps(1) infinite}',
+            '@keyframes nmFast{0%,100%{color:rgba(255,212,0,0);text-shadow:none}50%{color:#ffd400;text-shadow:2px 2px 0 #000}}',
+            '@keyframes nmSlow{0%,100%{opacity:.3}50%{opacity:1}}',
+            '@keyframes nmL1{0%{opacity:1}50%{opacity:0}}',
+            '@keyframes nmL2{0%{opacity:0}50%{opacity:1}}',
+            '.nm-syms{display:flex;flex-wrap:wrap;gap:5px}',
+            '.nm-syms canvas{width:30px;height:30px;background:rgba(255,255,255,.05);border-radius:6px;cursor:pointer}',
+            '.nm-syms canvas:hover{background:rgba(255,255,255,.14)}'
+        ].join('\n');
+        document.head.appendChild(s);
+    }
+
+    // ====================
+    //   App
+
+    function Q3GFX_Initialize(params) {
+        injectStyles();
+        var root = document.getElementById(params.containerId);
+        root.innerHTML = '';
+
+        var state = {
+            font: null, fallback: null, fontFile: 'bigchars', proportional: true, bg: 'dark',
+            pick: { h: 0, s: 0.8, v: 1 },
+            gradFrom: [1, 0, 0], gradTo: [0, 0.6, 1], gradMode: 'palette', gradShadow: false,
+            boxes: [], dragFrom: null, animating: false
+        };
+
+        function changed() {
+            if (window.ChangeTracker) window.ChangeTracker.markChanges('q3gfx');
+        }
+
+        // ---------- icons
+        function icon(name) {
+            var paths = {
+                dice: '<rect x="4" y="4" width="16" height="16" rx="3"/><circle cx="9" cy="9" r="1.2" fill="currentColor"/><circle cx="15" cy="15" r="1.2" fill="currentColor"/><circle cx="15" cy="9" r="1.2" fill="currentColor"/><circle cx="9" cy="15" r="1.2" fill="currentColor"/>',
+                eraser: '<path d="M19 20H8.5l-4.2-4.3a1 1 0 0 1 0-1.4l9.6-9.6a1 1 0 0 1 1.4 0l5 5a1 1 0 0 1 0 1.4L12 20"/><path d="M18 13.3 10.7 6"/>',
+                copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+                swap: '<path d="M7 4 3 8l4 4"/><path d="M3 8h13"/><path d="m17 20 4-4-4-4"/><path d="M21 16H8"/>'
+            };
+            var span = document.createElement('span');
+            span.className = 'nm-ico';
+            span.innerHTML = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + paths[name] + '</svg>';
+            return span;
+        }
+
+        function iconButton(name, title, handler, text) {
+            var b = el('button', { class: 'nm-btn nm-icon-btn', type: 'button', title: title, 'aria-label': title }, [icon(name), text ? el('span', { text: text }) : null]);
+            b.addEventListener('click', handler);
+            return b;
+        }
+
+        function toggle(label, checked, onChange) {
+            var box = el('input', { type: 'checkbox', class: 'nm-switch-input' });
+            box.checked = checked;
+            box.addEventListener('change', function() { onChange(box.checked); });
+            return { label: el('label', { class: 'nm-switch' }, [box, el('span', { class: 'nm-switch-track' }), el('span', { text: label })]), box: box };
+        }
+
+        // ---------- toolbar over the preview
+        var fontSelect = el('select', { class: 'nm-select nm-font', 'aria-label': T.font }, FONTS.map(function(f) {
+            return el('option', { value: f[1], text: f[0] });
+        }));
+        fontSelect.value = state.fontFile;
+        fontSelect.addEventListener('change', function() { setFont(fontSelect.value); changed(); });
+        var prop = toggle(T.proportional, true, function(on) { state.proportional = on; render(); });
+
+        var canvas = el('canvas', { class: 'nm-canvas' });
+        var bgButtons = Object.keys(BACKGROUNDS).map(function(key) {
+            var b = el('button', { class: 'nm-bg' + (key === state.bg ? ' on' : ''), type: 'button', title: T.background, 'aria-label': T.background, style: 'background:' + BACKGROUNDS[key] });
+            b.addEventListener('click', function() {
+                state.bg = key;
+                bgButtons.forEach(function(x) { x.classList.toggle('on', x === b); });
+                render();
+            });
+            return b;
+        });
+
+        var toolbar = el('div', { class: 'nm-toolbar' }, [
+            el('span', { class: 'nm-label', text: T.font }), fontSelect, prop.label,
+            el('div', { class: 'nm-spacer' }),
+            el('div', { class: 'nm-bgs' }, bgButtons),
+            iconButton('dice', T.randomNick, function() { randomNick(); }),
+            iconButton('eraser', T.clear, function() { setValue(stripAllCodes(input.value)); })
+        ]);
+        var preview = el('div', { class: 'nm-preview' }, [canvas, el('span', { class: 'nm-preview-hint', text: T.dragHint })]);
+
+        // ---------- editor
+        var hl = el('div', { class: 'nm-hl', 'aria-hidden': 'true' });
+        var input = el('input', { class: 'nm-input', type: 'text', spellcheck: 'false', autocomplete: 'off', 'aria-label': 'Nickname' });
+        input.value = params.nickname || '';
+        var barFill = el('span');
+        var count = el('span', { class: 'nm-count' });
+        var meter = el('div', { class: 'nm-meter' }, [count, el('div', { class: 'nm-bar' }, [barFill])]);
+        var editor = el('div', { class: 'nm-editor' }, [hl, input, meter]);
+
+        var cmd = el('code', { class: 'nm-cmd' });
+        var copyBtn = el('button', { class: 'nm-btn primary nm-icon-btn', type: 'button' }, [icon('copy'), el('span', { text: T.copy })]);
+        function copy() {
+            var text = cmd.textContent;
+            (navigator.clipboard ? navigator.clipboard.writeText(text) : Promise.reject()).catch(function() {
+                var r = document.createRange(); r.selectNodeContents(cmd);
+                var s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+                document.execCommand('copy');
+            }).then(function() {
+                copyBtn.lastChild.textContent = T.copied;
+                setTimeout(function() { copyBtn.lastChild.textContent = T.copy; }, 1200);
+            });
+        }
+        copyBtn.addEventListener('click', copy);
+
+        // ---------- effects: tiles with a live sample
+        function effectTile(code, title, sub, anim) {
+            var b = el('button', { class: 'nm-fx', type: 'button', title: title + ' (' + code + ')' }, [
+                el('span', { class: 'nm-fx-demo' }, [el('span', { class: anim, text: 'Aa' })]),
+                el('span', { class: 'nm-fx-text' }, [el('span', { class: 'nm-fx-title', text: title }), el('span', { class: 'nm-fx-sub', text: sub })])
+            ]);
+            b.addEventListener('click', function() { applyEffect(code); });
+            return b;
+        }
+        var effectsCard = el('div', { class: 'nm-card' }, [
+            el('p', { class: 'nm-title', text: T.effects }),
+            el('div', { class: 'nm-fx-grid' }, [
+                effectTile('^b', T.fast, T.fastSub, 'a-fast'),
+                effectTile('^B', T.slow, T.slowSub, 'a-slow'),
+                effectTile('^f', T.layer1, T.layer1Sub, 'a-l1'),
+                effectTile('^F', T.layer2, T.layer2Sub, 'a-l2'),
+                effectTile('^N', T.stop, T.stopSub, 'a-none')
+            ])
+        ]);
+
+        // ---------- symbols
+        var syms = el('div', { class: 'nm-syms' });
+        var symButtons = SYMBOLS.map(function(code) {
+            var c = el('canvas', { width: 40, height: 40, title: T.symbols + ' ' + code });
+            c.addEventListener('click', function() { insertAtCursor(String.fromCharCode(code)); });
+            syms.appendChild(c);
+            return { canvas: c, code: code };
+        });
+        var symbolsCard = el('div', { class: 'nm-card' }, [el('p', { class: 'nm-title', text: T.symbols }), syms]);
+
+        var title = el('h1', { class: 'nm-h1' }, [el('span', { text: 'Q3GFX2' }), document.createTextNode(' ' + T.title)]);
+        var main = el('div', { class: 'nm-main' }, [
+            el('div', { class: 'nm-head' }, [title, el('p', { class: 'nm-subtitle', text: T.subtitle })]),
+            toolbar, preview, editor,
+            el('div', { class: 'nm-out' }, [cmd, copyBtn]),
+            el('p', { class: 'nm-hint', text: T.hint }),
+            effectsCard, symbolsCard
+        ]);
+
+        // ---------- side: color picker
+        var sv = el('canvas', { width: 240, height: 140 });
+        var knob = el('div', { class: 'nm-knob' });
+        var svBox = el('div', { class: 'nm-sv' }, [sv, knob]);
+        var hue = el('input', { class: 'nm-hue', type: 'range', min: '0', max: '359', step: '1', 'aria-label': 'Hue' });
+        var swatch = el('div', { class: 'nm-swatch' });
+        var hex = el('input', { class: 'nm-hex', type: 'text', maxlength: '7', spellcheck: 'false', 'aria-label': 'Hex' });
+        var applyTextBtn = el('button', { class: 'nm-btn primary', type: 'button', text: T.applyText });
+        var applyShadowBtn = el('button', { class: 'nm-btn', type: 'button', text: T.applyShadow });
+
+        function pickRgb() { return hsvToRgb(state.pick.h, state.pick.s, state.pick.v); }
+
+        function drawSV() {
+            var c = sv.getContext('2d'), w = sv.width, h = sv.height;
+            c.fillStyle = css(hsvToRgb(state.pick.h, 1, 1));
+            c.fillRect(0, 0, w, h);
+            var g1 = c.createLinearGradient(0, 0, w, 0);
+            g1.addColorStop(0, '#fff'); g1.addColorStop(1, 'rgba(255,255,255,0)');
+            c.fillStyle = g1; c.fillRect(0, 0, w, h);
+            var g2 = c.createLinearGradient(0, 0, 0, h);
+            g2.addColorStop(0, 'rgba(0,0,0,0)'); g2.addColorStop(1, '#000');
+            c.fillStyle = g2; c.fillRect(0, 0, w, h);
+        }
+
+        function syncPicker(fromHex) {
+            var rgb = pickRgb();
+            drawSV();
+            knob.style.left = (state.pick.s * 100) + '%';
+            knob.style.top = ((1 - state.pick.v) * 100) + '%';
+            knob.style.background = css(rgb);
+            hue.value = Math.round(state.pick.h);
+            swatch.style.background = css(rgb);
+            if (!fromHex) hex.value = '#' + rgbToHex(rgb);
+        }
+
+        function setPick(rgb) {
+            var hsv = rgbToHsv(rgb);
+            state.pick = { h: hsv[0], s: hsv[1], v: hsv[2] };
+            syncPicker();
+        }
+
+        function svFromEvent(e) {
+            var r = svBox.getBoundingClientRect();
+            state.pick.s = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
+            state.pick.v = 1 - Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+            syncPicker();
+        }
+        svBox.addEventListener('pointerdown', function(e) { svBox.setPointerCapture(e.pointerId); svFromEvent(e); });
+        svBox.addEventListener('pointermove', function(e) { if (e.buttons) svFromEvent(e); });
+        hue.addEventListener('input', function() { state.pick.h = +hue.value; syncPicker(); });
+        hex.addEventListener('input', function() {
+            var v = hex.value.replace('#', '');
+            if (/^[0-9a-fA-F]{3}$/.test(v)) v = v.replace(/./g, '$&$&');
+            if (isHex6(v)) {
+                var hsv = rgbToHsv(hexToRgb(v));
+                state.pick = { h: hsv[0], s: hsv[1], v: hsv[2] };
+                syncPicker(true);
+            }
+        });
+        hex.addEventListener('keydown', function(e) { if (e.key === 'Enter') applyTextBtn.click(); });
+
+        applyTextBtn.addEventListener('click', function() { applyTextColor({ hex: rgbToHex(pickRgb()), code: null }); });
+        applyShadowBtn.addEventListener('click', function() { applyShadow(rgbToHex(pickRgb())); });
+        var randomColorBtn = iconButton('dice', T.randomColor, function() {
+            setPick(hsvToRgb(Math.random() * 360, 0.6 + Math.random() * 0.4, 0.75 + Math.random() * 0.25));
+        });
+
+        var pickerCard = el('div', { class: 'nm-card' }, [
+            el('p', { class: 'nm-title', text: T.color }),
+            svBox, hue,
+            el('div', { class: 'nm-row' }, [swatch, hex, randomColorBtn]),
+            el('div', { class: 'nm-apply' }, [applyTextBtn, applyShadowBtn])
+        ]);
+
+        // ---------- side: palette
+        function paletteGroup(chars) {
+            var g = el('div', { class: 'nm-pal' });
+            chars.split('').forEach(function(ch) {
+                var c = codeColor(ch);
+                var b = el('button', { type: 'button', title: '^' + ch, 'aria-label': '^' + ch, style: 'background:' + css(c) });
+                b.addEventListener('click', function() { applyTextColor({ hex: rgbToHex(c), code: ch }); });
+                g.appendChild(b);
+            });
+            return g;
+        }
+        var paletteCard = el('div', { class: 'nm-card' }, [
+            el('p', { class: 'nm-title', text: T.palette }),
+            paletteGroup('0123456789'),
+            el('p', { class: 'nm-sub', text: T.paletteOsp }),
+            paletteGroup(PALETTE_LETTERS)
+        ]);
+
+        // ---------- side: gradient
+        var stopFrom = el('button', { class: 'nm-stop', type: 'button', title: T.stopHint });
+        var stopTo = el('button', { class: 'nm-stop', type: 'button', title: T.stopHint });
+        var gradBar = el('div', { class: 'nm-grad' });
+        var modePal = el('button', { type: 'button', class: 'on', text: T.byPalette });
+        var modeHex = el('button', { type: 'button', text: T.byHex });
+        var gradBtn = el('button', { class: 'nm-btn primary nm-wide', type: 'button', text: T.applyGradient });
+
+        function syncGradient() {
+            stopFrom.style.background = css(state.gradFrom);
+            stopTo.style.background = css(state.gradTo);
+            var stops = [];
+            for (var i = 0; i <= 8; i++) stops.push(css(lerp(state.gradFrom, state.gradTo, i / 8)));
+            gradBar.style.background = 'linear-gradient(to right,' + stops.join(',') + ')';
+            modePal.classList.toggle('on', state.gradMode === 'palette');
+            modeHex.classList.toggle('on', state.gradMode === 'hex');
+        }
+        stopFrom.addEventListener('click', function() { state.gradFrom = pickRgb(); syncGradient(); });
+        stopTo.addEventListener('click', function() { state.gradTo = pickRgb(); syncGradient(); });
+        modePal.addEventListener('click', function() { state.gradMode = 'palette'; syncGradient(); });
+        modeHex.addEventListener('click', function() { state.gradMode = 'hex'; syncGradient(); });
+        var gradShadow = toggle(T.gradShadow, false, function(on) { state.gradShadow = on; syncGradient(); });
+        gradBtn.addEventListener('click', applyGradient);
+
+        var gradientCard = el('div', { class: 'nm-card' }, [
+            el('p', { class: 'nm-title', text: T.gradient }),
+            el('div', { class: 'nm-row' }, [
+                stopFrom, gradBar, stopTo,
+                iconButton('swap', T.swap, function() {
+                    var t = state.gradFrom; state.gradFrom = state.gradTo; state.gradTo = t; syncGradient();
+                })
+            ]),
+            el('div', { class: 'nm-seg', style: 'margin-top:10px' }, [modePal, modeHex]),
+            el('div', { style: 'margin-top:10px' }, [gradShadow.label]),
+            gradBtn
+        ]);
+
+        var side = el('div', { class: 'nm-side' }, [pickerCard, paletteCard, gradientCard]);
+        root.appendChild(el('div', { class: 'nm' }, [main, side]));
+
+        // ====================
+        //   Editing
+
+        function selection() {
+            return { s: input.selectionStart, e: input.selectionEnd };
+        }
+
+        function setValue(v, selStart, selEnd) {
+            input.value = v;
+            if (selStart !== undefined) {
+                input.focus();
+                input.setSelectionRange(selStart, selEnd === undefined ? selStart : selEnd);
+            }
+            update();
+            changed();
+        }
+
+        function insertAtCursor(text) {
+            var s = selection(), v = input.value;
+            setValue(v.slice(0, s.s) + text + v.slice(s.e), s.s + text.length);
+        }
+
+        // Runs fn(letters, selectedIndices, items) on the model of the nick, writes it back
+        // and selects the edited letters. Returns false when nothing is selected.
+        function editSelection(fn) {
+            var s = selection(), v = input.value;
+            if (s.s === s.e) return false;
+            var items = buildModel(v), letters = items.filter(function(it) { return !it.fx; });
+            var sel = lettersIn(items, s.s, s.e);
+            if (!sel.length) return false;
+            fn(letters, sel, items);
+            var r = serialize(items), last = sel[sel.length - 1];
+            setValue(r.text, r.pre[sel[0]], r.pos[last] + 1);
+            return true;
+        }
+
+        function applyTextColor(color) {
+            var ok = editSelection(function(letters, sel) {
+                sel.forEach(function(k) { letters[k].color = color; });
+            });
+            if (!ok) insertAtCursor(color.code ? '^' + color.code : '^x' + color.hex + '^n');
+        }
+
+        function applyShadow(hex6) {
+            var ok = editSelection(function(letters, sel) {
+                sel.forEach(function(k) { letters[k].shadow = hex6; });
+            });
+            if (!ok) insertAtCursor('^x' + hex6);
+        }
+
+        function applyEffect(code) {
+            if (code === '^N') return insertAtCursor(code);
+            var ok = editSelection(function(letters, sel, items) {
+                var first = items.indexOf(letters[sel[0]]);
+                items.splice(first, 0, { fx: code });
+                var last = items.indexOf(letters[sel[sel.length - 1]]);
+                if (sel[sel.length - 1] < letters.length - 1) items.splice(last + 1, 0, { fx: '^N' });
+            });
+            if (!ok) insertAtCursor(code);
+        }
+
+        // Interpolates in HSV so the middle of a gradient stays saturated
+        function lerp(a, b, t) {
+            var ha = rgbToHsv(a), hb = rgbToHsv(b), dh = hb[0] - ha[0];
+            if (ha[1] < 0.05) ha[0] = hb[0];
+            if (hb[1] < 0.05) { hb[0] = ha[0]; dh = 0; }
+            dh = hb[0] - ha[0];
+            if (dh > 180) dh -= 360;
+            if (dh < -180) dh += 360;
+            return hsvToRgb((ha[0] + dh * t + 360) % 360, ha[1] + (hb[1] - ha[1]) * t, ha[2] + (hb[2] - ha[2]) * t);
+        }
+
+        // Saturated colors are matched by hue (the letter palette is dim in the game,
+        // so RGB distance would drift to greys); greys and whites by RGB distance
+        function nearestPaletteCode(c) {
+            var best = '7', bestD = 1e9, hsv = rgbToHsv(c), byHue = hsv[1] > 0.3 && hsv[2] > 0.15;
+            ('123456789' + PALETTE_LETTERS).split('').forEach(function(ch) {
+                var p = codeColor(ch), d;
+                if (byHue) {
+                    var ph = rgbToHsv(p);
+                    if (ph[1] < 0.3) return;
+                    d = Math.abs(ph[0] - hsv[0]);
+                    d = Math.min(d, 360 - d);
                 } else {
-                    stringLength += charWidth;
+                    d = Math.pow(p[0] - c[0], 2) + Math.pow(p[1] - c[1], 2) + Math.pow(p[2] - c[2], 2);
                 }
+                if (d < bestD) { bestD = d; best = ch; }
+            });
+            return '^' + best;
+        }
+
+        // Gradient over the selection (or the whole nick)
+        function applyGradient() {
+            if (input.selectionStart === input.selectionEnd) input.setSelectionRange(0, input.value.length);
+            editSelection(function(letters, sel) {
+                var visible = sel.filter(function(k) { return letters[k].ch !== ' '; });
+                visible.forEach(function(k, i) {
+                    var c = lerp(state.gradFrom, state.gradTo, visible.length > 1 ? i / (visible.length - 1) : 0);
+                    var color = state.gradMode === 'hex'
+                        ? { hex: rgbToHex(c), code: null }
+                        : { hex: rgbToHex(codeColor(nearestPaletteCode(c).substr(1))), code: nearestPaletteCode(c).substr(1) };
+                    letters[k].color = color;
+                    if (state.gradShadow) letters[k].shadow = color.hex;
+                });
+            });
+        }
+
+        function randomNick() {
+            var current = stripAllCodes(input.value), plain;
+            do {
+                plain = NAME_HEADS[Math.floor(Math.random() * NAME_HEADS.length)] + NAME_TAILS[Math.floor(Math.random() * NAME_TAILS.length)];
+            } while (plain === current);
+            var codes = '123456789' + PALETTE_LETTERS;
+            var segments = Math.max(1, Math.min(plain.length, Math.floor((MAX_LEN - plain.length) / 2)));
+            var cuts = [0], pos = [];
+            for (var i = 1; i < plain.length; i++) pos.push(i);
+            for (var c = 1; c < segments && pos.length; c++) cuts.push(pos.splice(Math.floor(Math.random() * pos.length), 1)[0]);
+            cuts.sort(function(a, b) { return a - b; });
+            var out = '', last = '';
+            cuts.forEach(function(start, j) {
+                var code;
+                do { code = codes[Math.floor(Math.random() * codes.length)]; } while (code === last);
+                last = code;
+                out += '^' + code + plain.substring(start, j + 1 < cuts.length ? cuts[j + 1] : plain.length);
+            });
+            setValue(out, out.length);
+        }
+
+        // ====================
+        //   View
+
+        function renderHighlight() {
+            var v = input.value, s = input.selectionStart, e = input.selectionEnd, html = '';
+            var colors = {};
+            parseNick(v, 0).forEach(function(g) { colors[g.index] = g.color; });
+            tokenize(v).forEach(function(t) {
+                var text = t.text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+                var cls = t.code ? 'c' : '';
+                var style = (!t.code && colors[t.at]) ? ' style="color:' + css(colors[t.at]) + '"' : '';
+                var selected = document.activeElement !== input && s !== e && t.at >= s && t.at < e;
+                html += '<span class="' + cls + (selected ? ' sel' : '') + '"' + style + '>' + (text.charCodeAt(0) < 32 ? '·' : text) + '</span>';
+            });
+            hl.innerHTML = html;
+            hl.scrollLeft = input.scrollLeft;
+        }
+
+        function update() {
+            var v = input.value;
+            var len = v.length;
+            count.textContent = len + ' / ' + MAX_LEN;
+            barFill.style.width = Math.min(100, len / MAX_LEN * 100) + '%';
+            meter.classList.toggle('bad', len > MAX_LEN);
+            meter.title = len > MAX_LEN ? T.tooLong : '';
+            editor.classList.toggle('bad', len > MAX_LEN || /[%\\;"]/.test(v));
+            cmd.textContent = '\\name "' + v.replace(/[\u0080-￿]/g, '.') + '"';
+            renderHighlight();
+            render();
+            if (hasAnimation(v) && !state.animating) {
+                state.animating = true;
+                requestAnimationFrame(tick);
             }
         }
-    }
-    
-    // Adjust x for centering
-    var ax = x;
-    if (hcenter) {
-        ax = x - (stringLength / 2);
-    }
-    
-    var ay = y;
-    var aw = charWidth;
-    var ah = charHeight;
-    
-    // Shadow offset
-    var shadowOffsetX = charWidth / 10.0;
-    var shadowOffsetY = shadowOffsetX;
-    
-    // Save context state
-    ctx.save();
-    
-    // Draw characters
-    for (var i = 0; i < commands.length; i++) {
-        if (commands[i].type !== 'CHAR') continue;
-        
-        var charCode = commands[i].value.charCodeAt(0) & 255;
-        var fm = font.metrics[charCode];
-        if (!fm) continue;
-        
-        var charColor = commands[i].color || color || [255, 255, 255, 255];
-        var charBlink = commands[i].blink || 0;
-        var charBold = commands[i].bold || false;
-        var charFade = commands[i].fade || false;
-        var charFast = commands[i].fast || false;
-        
-        // Get texture coordinates
-        var tc = proportional ? fm.tc_prop : fm.tc_mono;
-        var aw1 = proportional ? (fm.width * aw) : aw;
-        
-        // Calculate source rectangle
-        var srcX = tc[0] * fontImg.width;
-        var srcY = tc[1] * fontImg.height;
-        var srcW = (tc[2] - tc[0]) * fontImg.width;
-        var srcH = (tc[3] - tc[1]) * fontImg.height;
-        
-        // Calculate alpha based on effects
-        var charAlpha = charColor[3] / 255.0;
-        if (charBlink > 0) {
-            // Use smooth time-based blinking for better visual quality
-            var now = performance.now();
-            var period = charBlink === 1 ? 1000 : 2000; // Fast: 1s, Slow: 2s period
-            var time = (now % period) / period;
-            // Smooth sine wave: 0.1 to 0.9 alpha range (more contrast)
-            var sine = Math.sin(time * Math.PI * 2);
-            charAlpha *= 0.1 + 0.8 * (0.5 + 0.5 * sine);
-        }
-        if (charFade) {
-            charAlpha *= 0.7; // Fade effect
-        }
-        
-        // Draw shadow
-        if (shadow && shadowColor) {
-            var shadowCanvas = document.createElement('canvas');
-            shadowCanvas.width = aw1;
-            shadowCanvas.height = ah;
-            var shadowCtx = shadowCanvas.getContext('2d');
-            
-            shadowCtx.drawImage(fontImg, srcX, srcY, srcW, srcH, 0, 0, aw1, ah);
-            shadowCtx.globalCompositeOperation = 'source-atop';
-            shadowCtx.fillStyle = 'rgb(' + shadowColor[0] + ',' + shadowColor[1] + ',' + shadowColor[2] + ')';
-            shadowCtx.fillRect(0, 0, aw1, ah);
-            
-            var oldAlpha = ctx.globalAlpha;
-            ctx.globalAlpha = (shadowColor[3] / 255.0) * charAlpha;
-            ctx.globalCompositeOperation = 'source-over';
-            ctx.drawImage(shadowCanvas, ax + shadowOffsetX, ay + shadowOffsetY);
-            ctx.globalAlpha = oldAlpha;
-        }
-        
-        // Draw character with color
-        var tempCanvas = document.createElement('canvas');
-        tempCanvas.width = aw1;
-        tempCanvas.height = ah;
-        var tempCtx = tempCanvas.getContext('2d');
-        
-        tempCtx.drawImage(fontImg, srcX, srcY, srcW, srcH, 0, 0, aw1, ah);
-        tempCtx.globalCompositeOperation = 'source-atop';
-        tempCtx.fillStyle = 'rgb(' + charColor[0] + ',' + charColor[1] + ',' + charColor[2] + ')';
-        tempCtx.fillRect(0, 0, aw1, ah);
-        
-        var oldAlpha = ctx.globalAlpha;
-        ctx.globalAlpha = charAlpha;
-        ctx.globalCompositeOperation = 'source-over';
-        
-        // Bold effect: draw twice with small offset
-        if (charBold) {
-            ctx.drawImage(tempCanvas, ax - 1, ay);
-            ctx.drawImage(tempCanvas, ax + 1, ay);
-        }
-        ctx.drawImage(tempCanvas, ax, ay);
-        
-        ctx.globalAlpha = oldAlpha;
-        
-        // Advance position
-        if (proportional) {
-            ax += fm.space1 * aw;
-            ax += fm.space2 * aw;
-        } else {
-            ax += aw;
-        }
-    }
-    
-    ctx.restore();
-}
 
-function UpdateScene(context)
-{
-    var ctx2d  = context.ctx2d;
-    var params = context.params;
-    
-    // Draw background image
-    if (context.hasOwnProperty("background"))
-    {
-        ctx2d.drawImage(context.background, 0, 0, params.width, params.height);
-    }
-    else
-    {
-        ctx2d.fillStyle = "rgb(128, 128, 128)";
-        ctx2d.fillRect(0, 0, params.width, params.height);
-    }
+        function tick() {
+            if (!hasAnimation(input.value) || !root.isConnected) { state.animating = false; return; }
+            render();
+            requestAnimationFrame(tick);
+        }
 
-    DrawNicknameBar(context, context.gfxname[context.half]);
-}
-
-function DrawNicknameBar(context, gfx)
-{
-    // If font is selected, use font rendering directly (like test-font.html)
-    if (context.currentFont && context.currentFont.imageCount > 0 && context.currentFont.images) {
-        // Check if at least one image is loaded
-        var hasImage = false;
-        for (var imgIdx = 0; imgIdx < context.currentFont.imageCount; imgIdx++) {
-            if (context.currentFont.images[imgIdx]) {
-                hasImage = true;
-                break;
+        function render() {
+            var dpr = window.devicePixelRatio || 1;
+            var w = canvas.clientWidth || 600, h = canvas.clientHeight || 170;
+            if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+                canvas.width = Math.round(w * dpr);
+                canvas.height = Math.round(h * dpr);
             }
-        }
-        
-        if (hasImage) {
-            // Convert gfx array to text string with color codes
-            var text = "";
-            for (var i = 0; i < gfx.length; i++) {
-                var entry = gfx[i];
-                // Add color code if needed
-                if (entry.color && entry.color.length >= 3) {
-                    // Find color index or use RGB
-                    var colorStr = "";
-                    if (entry.color[0] === 0 && entry.color[1] === 0 && entry.color[2] === 0) colorStr = "^0";
-                    else if (entry.color[0] === 255 && entry.color[1] === 0 && entry.color[2] === 0) colorStr = "^1";
-                    else if (entry.color[0] === 0 && entry.color[1] === 255 && entry.color[2] === 0) colorStr = "^2";
-                    else if (entry.color[0] === 255 && entry.color[1] === 255 && entry.color[2] === 0) colorStr = "^3";
-                    else if (entry.color[0] === 0 && entry.color[1] === 0 && entry.color[2] === 255) colorStr = "^4";
-                    else if (entry.color[0] === 0 && entry.color[1] === 255 && entry.color[2] === 255) colorStr = "^5";
-                    else if (entry.color[0] === 255 && entry.color[1] === 0 && entry.color[2] === 255) colorStr = "^6";
-                    else if (entry.color[0] === 255 && entry.color[1] === 255 && entry.color[2] === 255) colorStr = "^7";
-                    else if (entry.color[0] === 255 && entry.color[1] === 128 && entry.color[2] === 0) colorStr = "^8";
-                    else if (entry.color[0] === 128 && entry.color[1] === 128 && entry.color[2] === 128) colorStr = "^9";
-                    else {
-                        // Use RGB
-                        var r = entry.color[0].toString(16).padStart(2, '0');
-                        var g = entry.color[1].toString(16).padStart(2, '0');
-                        var b = entry.color[2].toString(16).padStart(2, '0');
-                        colorStr = "^x" + r + g + b;
+            var ctx = canvas.getContext('2d');
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            ctx.fillStyle = BACKGROUNDS[state.bg];
+            ctx.fillRect(0, 0, w, h);
+            state.boxes = [];
+            var font = state.font;
+            if (!font) return;
+
+            var glyphs = parseNick(input.value, performance.now());
+            var size = 56;
+            var measure = function(sz) {
+                return glyphs.reduce(function(sum, g) { return sum + advanceOf(fontFor(g.ch), g.ch.charCodeAt(0) & 255, sz, state.proportional); }, 0);
+            };
+            var total = measure(size);
+            if (total > w * 0.92) { size = size * w * 0.92 / total; total = measure(size); }
+            var x = (w - total) / 2, y = (h - size) / 2, off = Math.max(1, size / 10);
+            var selS = input.selectionStart, selE = input.selectionEnd;
+
+            // Shadow pass, then text pass (like the game)
+            [0, 1].forEach(function(pass) {
+                var ax = x;
+                glyphs.forEach(function(g) {
+                    var code = g.ch.charCodeAt(0) & 255, f = fontFor(g.ch), m = f.metrics[code];
+                    var adv = advanceOf(f, code, size, state.proportional);
+                    if (m && g.ch !== ' ') {
+                        var gw = state.proportional ? m.width * size : size;
+                        var tc = state.proportional ? m.prop : m.mono;
+                        if (pass === 0) drawGlyph(ctx, f.image, tc, ax + off, y + off, gw, size, g.shadow, g.alpha);
+                        else drawGlyph(ctx, f.image, tc, ax, y, gw, size, g.color, g.alpha);
                     }
-                    text += colorStr;
+                    if (pass === 1) {
+                        state.boxes.push({ x0: ax, x1: ax + adv, index: g.index });
+                        if (selS !== selE && g.index >= selS && g.index < selE) {
+                            ctx.fillStyle = 'rgba(99,102,241,0.9)';
+                            ctx.fillRect(ax, y + size + 6, Math.max(2, adv - 1), 3);
+                        }
+                    }
+                    ax += adv;
+                });
+            });
+
+            // Cursor of the field, when it has no selection
+            if (selS === selE && document.activeElement === input) {
+                var cx = x + total;
+                for (var i = 0; i < state.boxes.length; i++) {
+                    if (state.boxes[i].index >= selS) { cx = state.boxes[i].x0; break; }
                 }
-                // Add special effects
-                // blink: 1 = fast blink (^b), 2 = slow blink/bold (^B)
-                if (entry.blink === 1) {
-                    text += "^b";
-                } else if (entry.blink === 2) {
-                    text += "^B";
-                }
-                // Note: fade, fast, normal are not stored in gfx array,
-                // they are handled by skip logic in ParseGFX_OSP
-                text += entry.symbol;
-            }
-            
-            var charWidth = 45;
-            var charHeight = 45;
-            var x = context.params.width / 2;
-            var y = context.params.height / 6.0;
-            var color = [255, 255, 255, 255];
-            var shadowColor = [0, 0, 0, 255];
-            var flags = context.flags || (DS_PROPORTIONAL | DS_HCENTER | DS_SHADOW);
-            
-            Q3GFX_DrawString(
-                context.ctx2d, x, y, text,
-                color, shadowColor,
-                charWidth, charHeight,
-                context.params.width, flags,
-                context.currentFont,
-                context
-            );
-            return;
-        }
-    }
-    
-    // Original rendering method
-    var font = 45;
-    var max = 16;
-
-    var params = {
-        x:context.params.width / 2,
-        y:context.params.height / 6.0,
-        size:(context.params.width - (font * 2)) / max,
-        shadow:true,
-        center:true
-    };
-    
-    if (gfx.length > max)
-    {
-        var total = max * params.size;
-        params.size = total / gfx.length;
-    }
-
-    DrawGFXText(context, gfx, params);
-}
-
-function DrawGFXText(context, gfx, params)
-{
-    // Original rendering method (used when font is not selected)
-    var spacing = params.size;
-    var offset = params.size / 12;
-
-    if (!context.hasOwnProperty("symbols"))
-        return;
-
-    var x = params.x;
-    if (params.center)
-        x = (context.params.width - (spacing * gfx.length) ) / 2;
-
-    for (var i = 0; i < gfx.length; i++)
-    {
-        var entry = gfx[i];
-        
-        var opaque = 1.0;
-        if (entry.blink) {
-            // Use smooth time-based blinking (same as font rendering)
-            var now = performance.now();
-            var period = entry.blink === 1 ? 1000 : 2000; // Fast: 1s, Slow: 2s period
-            var time = (now % period) / period;
-            // Smooth sine wave: 0.1 to 0.9 alpha range (more contrast)
-            var sine = Math.sin(time * Math.PI * 2);
-            opaque = 0.1 + 0.8 * (0.5 + 0.5 * sine);
-        }
-        
-        var code = entry.symbol.charCodeAt(0);
-        var symPosX = code % 16;
-        var symPosY = (code - symPosX) / 16;
-
-        if (params.shadow)
-        {
-            DrawSymbolUsingMap(
-                context,
-                context.map[0],
-                ConvertVectorToRGBA(entry.backgroundColor, opaque),
-                symPosX,
-                symPosY,
-                x + (i * spacing) + offset,
-                params.y + offset, 
-                params.size,
-                params.size
-            );
-        }
-        
-        DrawSymbolUsingMap(
-            context,
-            context.map[1],
-            ConvertVectorToRGBA(entry.color, opaque),
-            symPosX,
-            symPosY,
-            x + (i * spacing),
-            params.y, 
-            params.size,
-            params.size
-        );
-    }
-}
-
-function DrawSymbolUsingMap(context, map, color, symX, symY, x, y, w, h)
-{
-    if (color != map.color)
-    {
-        var ctx2d  = map.ctx2d;
-        map.color = color;
-        ctx2d.drawImage(context.symbols, 0, 0, 64 * 16, 64 * 16, 0, 0, 64 * 16, 64 * 16);
-        ctx2d.fillStyle = map.color;
-        ctx2d.globalCompositeOperation = "source-in";
-        ctx2d.fillRect(0, 0, 64 * 16, 64 * 16);
-        ctx2d.globalCompositeOperation = "source-over";
-    }
-
-    var ctx2d  = context.ctx2d;
-    ctx2d.drawImage(map.canvas, 64 * symX, 64 * symY, 64, 64, x, y, w, h);
-}
-
-function ReparseNickname(context)
-{
-    LoadNickname(context);
-    context.current.parser(context, context.nickname);
-}
-
-function ShrinkVQ3Name(nickname)
-{
-    if (nickname.length > 35)
-        nickname = nickname.substring(0, 35);
-
-    return nickname;
-}
-
-function ShrinkCPMAName(nickname)
-{
-    var length = 0;
-    var skip = false;
-    var newname = "";
-
-    for (var i = 0; i < nickname.length; i++)
-    {
-        if (nickname[i] == '^')
-            skip = true;
-        else if (skip)
-            skip = false;
-        else
-            length++;
-        
-        newname += nickname[i];
-
-        if (length >= 16)
-            break;
-    }
-
-    return newname;
-}
-
-function ParseGFX_VQ3Style(context, nickname)
-{
-    context.gfxname[0] = context.gfxname[1] = ParseGFX_VQ3(nickname);
-}
-
-function ParseGFX_OSPStyle(context, nickname)
-{
-    context.gfxname[0] = ParseGFX_OSP(nickname, 0);
-    context.gfxname[1] = ParseGFX_OSP(nickname, 1);
-}
-
-function ParseGFX_CPMAStyle(context, nickname)
-{
-    context.gfxname[0] = context.gfxname[1] = ParseGFX_CPMA(nickname);
-}
-
-function ParseGFX_VQ3(text)
-{
-    var command = false;
-    var overwrite = false;
-    var color = [255, 255, 255];
-    var gfxs = [];
-    
-    function putCharToGFXArray()
-    {
-        gfxs[a++] = {
-            symbol: chr,
-            color: color,
-            backgroundColor: [0, 0, 0],
-            blink: 0
-        };
-    }
-    
-    for (var i = 0, a = 0; i < text.length; i++)
-    {
-        var chr = text.charAt(i);
-        
-        if (overwrite)
-        {
-            overwrite = false;
-            gfxs.pop(), a--;
-        }
-        
-        if (command)
-        {    
-            switch (chr)
-            {
-                case '^':
-                    putCharToGFXArray();
-                    putCharToGFXArray();
-                    overwrite = true;
-                    continue;
-                default:
-                    if (/^\d+$/.test(chr))
-                        color = ConvertNumberToVQ3ColorVector(chr, color);
-                    else
-                        color = ConvertCharToVQ3ColorVector(chr, color);
-            };
-            
-            command = false;
-            continue;
-        }
-        else
-        {
-            if (chr =='^')
-            {
-                command = true;
-                continue;
+                ctx.fillStyle = 'rgba(129,140,248,0.95)';
+                ctx.fillRect(Math.round(cx) - 1, y - 4, 2, size + 8);
             }
         }
-        
-        putCharToGFXArray();
-    }
-    
-    return gfxs;
-}
 
-function ParseGFX_OSP(text, half)
-{
-    var command = false;
-    var blinking = 0;
-    var overwrite = false;
-    var skip = false;
-    var colors = { 
-        front:[255, 255, 255], 
-        back:[0, 0, 0], 
-        custom:false 
-    };
-    var gfxs = [];
-    
-    function putCharToGFXArray()
-    {
-        gfxs[a++] = {
-            symbol: chr,
-            color: colors.front,
-            backgroundColor: colors.back,
-            blink: blinking
-        };
-    }
-    
-    for (var i = 0, a = 0; i < text.length; i++)
-    {
-        var chr = text.charAt(i);
-        
-        if (overwrite)
-        {
-            overwrite = false;
-            gfxs.pop(), a--;
+        function fontFor(ch) {
+            var code = ch.charCodeAt(0) & 255;
+            return (hasGlyph(state.font, code) || !state.fallback) ? state.font : state.fallback;
         }
-        
-        if (command)
-        {
-            if (skip && chr != 'N'&& chr != 'f'&& chr != 'F')
-            {
-                command = false;
-                continue;
+
+        function drawSymbols() {
+            symButtons.forEach(function(b) {
+                var c = b.canvas.getContext('2d'), f = hasGlyph(state.font, b.code) ? state.font : state.fallback;
+                c.clearRect(0, 0, 40, 40);
+                if (!f || !hasGlyph(f, b.code)) return;
+                drawGlyph(c, f.image, f.metrics[b.code].mono, 4, 4, 32, 32, [1, 1, 1], 1);
+            });
+        }
+
+        function setFont(file) {
+            state.fontFile = file;
+            loadFont(file).then(function(font) {
+                if (state.fontFile !== file) return;
+                state.font = font;
+                drawSymbols();
+                render();
+            }).catch(function() {});
+        }
+
+        // Canvas selection: drag over letters to select them in the field
+        function boxIndexAt(clientX) {
+            var r = canvas.getBoundingClientRect(), x = clientX - r.left, boxes = state.boxes, best = 0;
+            for (var i = 0; i < boxes.length; i++) if (x >= boxes[i].x0) best = i;
+            return best;
+        }
+        // Source position of the gap nearest to clientX: right before a letter (after its codes)
+        function caretAt(clientX) {
+            var r = canvas.getBoundingClientRect(), x = clientX - r.left, boxes = state.boxes;
+            for (var i = 0; i < boxes.length; i++) {
+                if (x < (boxes[i].x0 + boxes[i].x1) / 2) return boxes[i].index;
             }
-
-            switch (chr)
-            {
-                case 'b':
-                case 'B':
-                    blinking = (chr == 'b' ? 1 : 2);
-                    if (colors.custom)
-                    {
-                        colors.front = colors.back;
-                        colors.custom = false;
-                    }
-                    break;
-                case 'f':
-                    skip = (half == 1);
-                    break;
-                case 'F':
-                    skip = (half == 0);
-                    break;
-                case 'n':
-                    blinking = 0;
-                    if (colors.custom)
-                    {
-                        colors.front = colors.back;
-                        colors.custom = false;
-                    }
-                case 'N':
-                    blinking = 0;
-                    if (colors.custom)
-                    {
-                        colors.front = colors.back;
-                        colors.custom = false;
-                    }
-                    skip = false;
-                    break;
-                case 'x':
-                case 'X':
-                    var rgbtext = text.substring(i + 1, i + 7);
-                    if (ValidateRGBText(rgbtext))
-                    {
-                        colors.back = ParseRGBToVector(rgbtext, i);
-                        colors.custom = true;
-                        i += 6;
-                    }
-                    break;
-                case '^':
-                    putCharToGFXArray();
-                    putCharToGFXArray();
-                    overwrite = true;
-                    continue;
-                default:
-                    if (/^\d+$/.test(chr))
-                    {    
-                        colors.front = ConvertNumberToOSPColorVector(chr, colors.front);
-                        colors.custom = false;
-                    }
-            };
-            
-            command = false;
-            continue;
+            return input.value.length;
         }
-        else
-        {
-            if (chr =='^')
-            {
-                command = true;
-                continue;
+        // A click puts the cursor between letters, a drag selects them
+        canvas.addEventListener('pointerdown', function(e) {
+            if (!state.boxes.length) return;
+            canvas.setPointerCapture(e.pointerId);
+            state.pressX = e.clientX;
+            state.dragFrom = null;
+            e.preventDefault();
+        });
+        canvas.addEventListener('pointermove', function(e) {
+            if (state.pressX === null || state.pressX === undefined) return;
+            if (state.dragFrom === null) {
+                if (Math.abs(e.clientX - state.pressX) < 4) return;
+                state.dragFrom = boxIndexAt(state.pressX);
             }
-        }
-        
-        if (skip)
-            continue;
-        
-        putCharToGFXArray();
-    }
-    
-    return gfxs;
-}
-
-function ParseGFX_CPMA(text)
-{
-    var command = false;
-    var overwrite = false;
-    var color = [255, 255, 255];
-    var gfxs = [];
-    
-    function putCharToGFXArray()
-    {
-        gfxs[a++] = {
-            symbol: chr,
-            color: color,
-            backgroundColor: [0, 0, 0],
-            blink: 0
-        };
-    }
-    
-    for (var i = 0, a = 0; i < text.length; i++)
-    {
-        var chr = text.charAt(i);
-        
-        if (overwrite)
-        {
-            overwrite = false;
-            gfxs.pop(), a--;
-        }
-        
-        if (command)
-        {    
-            switch (chr)
-            {
-                case '^':
-                    putCharToGFXArray();
-                    putCharToGFXArray();
-                    overwrite = true;
-                    continue;
-                default:
-                    if (/^[a-zA-Z\d]$/.test(chr))
-                        color = ConvertCharToCPMAColorVector(chr, color);
-            };
-            
-            command = false;
-            continue;
-        }
-        else
-        {
-            if (chr =='^')
-            {
-                command = true;
-                continue;
+            selectBoxes(state.dragFrom, boxIndexAt(e.clientX));
+        });
+        canvas.addEventListener('pointerup', function(e) {
+            if (state.pressX !== null && state.pressX !== undefined && state.dragFrom === null) {
+                var pos = caretAt(e.clientX);
+                input.focus();
+                input.setSelectionRange(pos, pos);
+                renderHighlight();
+                render();
             }
+            state.pressX = null;
+            state.dragFrom = null;
+        });
+        function selectBoxes(a, b) {
+            var lo = Math.min(a, b), hi = Math.max(a, b), boxes = state.boxes;
+            var start = boxes[lo].index;
+            var end = boxes[hi].index + (input.value[boxes[hi].index] === '^' ? 2 : 1);
+            // Pull color codes right before the first letter into the selection
+            while (start >= 2 && input.value[start - 2] === '^' && isPaletteChar(input.value[start - 1])) start -= 2;
+            input.setSelectionRange(start, end);
+            renderHighlight();
+            render();
         }
-        
-        putCharToGFXArray();
-    }
-    
-    return gfxs;
-}
 
-function ConvertNumberToVQ3ColorVector(chr, dflt)
-{
-    var color = dflt;
-    
-    switch (chr)
-    {
-        case '0':
-        case '1':
-        case '9':
-            return [255,   0,   0];
-        case '2':
-            return [  0, 255,   0];
-        case '3':
-            return [255, 255,   0];
-        case '4':
-            return [  0,   0, 255];
-        case '5':
-            return [  0, 255, 255];
-        case '6':
-            return [255,   0, 255];
-        case '7':
-        case '8':
-            return [255, 255, 255];
-        default:
-            break;
-    }
-    
-    return color;
-}
+        // ====================
+        //   Wiring
 
-function ConvertCharToVQ3ColorVector(chr, dflt)
-{
-    var color = dflt;
-    var ascii = chr.charCodeAt(0);
-    var number = 0;
+        input.addEventListener('input', function() { update(); changed(); });
+        ['select', 'keyup', 'mouseup', 'focus', 'blur'].forEach(function(ev) {
+            input.addEventListener(ev, function() { renderHighlight(); render(); });
+        });
+        input.addEventListener('scroll', function() { hl.scrollLeft = input.scrollLeft; });
+        document.addEventListener('selectionchange', function() {
+            if (document.activeElement === input) { hl.scrollLeft = input.scrollLeft; render(); }
+        });
+        window.addEventListener('resize', render);
 
-    if (/^[A-Z]$/.test(chr))
-    {
-        number = ascii - 'A'.charCodeAt(0);
-    }
-    else if (/^[a-z]$/.test(chr))
-    {
-        number = ascii - 'a'.charCodeAt(0);
-    }
-    else
-    {
-        return dflt;
+        setPick([1, 0.2, 0.2]);
+        syncGradient();
+        update();
+        loadFont(FALLBACK_FONT).then(function(f) {
+            state.fallback = f;
+            if (!state.font && state.fontFile === FALLBACK_FONT) state.font = f;
+            drawSymbols();
+            render();
+        }).catch(function() {});
+        setFont(state.fontFile);
+
+        return { render: render, input: input };
     }
 
-    number = (number % 8) + 1;
-
-    return ConvertNumberToVQ3ColorVector("" + number, dflt)
-}
-
-function ConvertNumberToOSPColorVector(chr, dflt)
-{
-    var color = dflt;
-    
-    switch (chr)
-    {
-        case '0':
-            return [  0,   0,   0];
-        case '1':
-            return [255,   0,   0];
-        case '2':
-            return [  0, 255,   0];
-        case '3':
-            return [255, 255,   0];
-        case '4':
-            return [  0,   0, 255];
-        case '5':
-            return [  0, 255, 255];
-        case '6':
-            return [255,   0, 255];
-        case '7':
-            return [255, 255, 255];
-        case '8':
-            return [255, 128,   0];
-        case '9':
-            return [128, 128, 128];
-        default:
-            break;
-    }
-    
-    return color;
-}
-
-function ConvertCharToCPMAColorVector(chr, dflt)
-{
-    var color = dflt;
-    chr = chr.toLowerCase();
-
-    switch (chr)
-    {
-        case '0': return [  0,   0,   0];
-        case '1': return [255,   0,   0];
-        case '2': return [  0, 255,   0];
-        case '3': return [255, 255,   0];
-        case '4': return [  0,   0, 255];
-        case '5': return [  0, 255, 255];
-        case '6': return [255,   0, 255];
-        case '7': return [0xB0, 0xB0, 0xB0];
-        case '8': return [128, 128, 128];
-        case '9': return [112, 112, 192];
-        case 'a': return [255,   0,   0];
-        case 'b': return [255,  64,   0];
-        case 'c': return [255, 128,   0];
-        case 'd': return [255, 192,   0];
-        case 'e': return [255, 255,   0];
-        case 'f': return [192, 255,   0];
-        case 'g': return [128, 255,   0];
-        case 'h': return [ 64, 255,   0];
-        case 'i': return [  0, 255,   0];
-        case 'j': return [  0, 255,  64];
-        case 'k': return [  0, 255, 128];
-        case 'l': return [  0, 255, 192];
-        case 'm': return [  0, 255, 255];
-        case 'n': return [  0, 192, 255];
-        case 'o': return [  0, 128, 255];
-        case 'p': return [  0,  64, 255];
-        case 'q': return [  0,   0, 255];
-        case 'r': return [ 64,   0, 255];
-        case 's': return [128,   0, 255];
-        case 't': return [192,   0, 255];
-        case 'u': return [255,   0, 255];
-        case 'v': return [255,   0, 192];
-        case 'w': return [255,   0, 128];
-        case 'x': return [255,   0,  64];
-        case 'y': return [196, 196, 196];
-        case 'z': return [160, 160, 160];
-        default:
-            break;
-    }
-    
-    return color;
-}
-
-function ValidateRGBText(text)
-{
-    if (text.length != 6)
-        return false;
-    
-    var re = /[0-9A-Fa-f]{6}/g;
-    return re.test(text);
-}
-
-function ParseRGBToVector(rgbtext)
-{
-    return [
-        parseInt( rgbtext.substring(0, 2), 16 ), 
-        parseInt( rgbtext.substring(2, 4), 16 ), 
-        parseInt( rgbtext.substring(4, 6), 16 )
-    ];
-}
-
-function ConvertVectorToRGBA(vector, alpha)
-{
-    return "rgba(" + vector[0] + "," + vector[1] + "," + vector[2] + "," + alpha + ")";
-}
-
-// ====================
-//   Misc
-
-function AsyncLoadImage(context, image, callback) 
-{
-    var seconds = 0;
-    var timeout = 10;
-    var completed = false;
-    
-    function onImageLoad()
-    {
-        if (completed) 
-            return;
-        
-        callback({context:context, error:'success', image:imageObject});
-        completed = true;
-    }
-    
-    function onTimeout()
-    {
-        if (completed) 
-            return;
-        
-        if (seconds >= timeout)
-        {
-            callback({context:context, error:'timeout'});
-            completed = true;
-            return;
-        }
-        
-        seconds++;
-        callback.onTimeout = setTimeout(onTimeout, 1000);
-    }
-    
-    var imageObject = new Image();
-    imageObject.onload = onImageLoad;
-    imageObject.src = image;
-}
-
-function MakeResourcePath(context, name)
-{
-    return context.params.resources + "/" + name;
-}
-
+    window.Q3GFX_Initialize = Q3GFX_Initialize;
+})();
