@@ -149,14 +149,20 @@
     </div>
     <div class="menuhq-controls">
       <div>
+        <label>${isRu ? 'Меню' : 'Menu'}</label>
+        <div class="menuhq-mode-group">
+          <label><input type="radio" name="menuhqMenuType" value="new" checked> New</label>
+          <label><input type="radio" name="menuhqMenuType" value="classic"> Classic</label>
+        </div>
+        <small id="menuhqMenuHint"></small>
+      </div>
+      <div>
         <label>${isRu ? 'Изображение' : 'Image'} <span class="menuhq-note">(ui_menuBgStyle)</span></label>
         <div class="menuhq-mode-group">
-          <label><input type="radio" name="menuhqImageType" value="logo" checked> Logo</label>
-          <label><input type="radio" name="menuhqImageType" value="nologo"> Nologo</label>
+          <label><input type="radio" name="menuhqImageType" value="logo" checked> <span id="menuhqLogoLabel">Logo</span></label>
+          <label><input type="radio" name="menuhqImageType" value="nologo"> <span id="menuhqNologoLabel">Nologo</span></label>
         </div>
-        <small>${isRu
-          ? 'Logo — шейдер menuback (главная страница)<br>Nologo — шейдер menubacknologo (остальные)'
-          : 'Logo — shader menuback (main menu)<br>Nologo — shader menubacknologo (other pages)'}</small>
+        <small id="menuhqImageHint"></small>
       </div>
       <div>
         <label>${isRu ? 'Соотношение сторон (необязательно)' : 'Aspect ratio (optional)'}</label>
@@ -172,7 +178,7 @@
       </div>
       <div>
         <button id="menuhqBuildBtn" type="button" disabled>${isRu ? 'Создать pk3' : 'Build pk3'}</button>
-        <small style="display:block; margin-top:4px;">${isRu ? 'Создаёт zz-menuHQ-{имя}.pk3 (текстура + шейдер)' : 'Creates zz-menuHQ-{name}.pk3 (texture + shader)'}</small>
+        <small id="menuhqBuildHint" style="display:block; margin-top:4px;"></small>
       </div>
     </div>
   </div>
@@ -226,6 +232,56 @@
     const r = document.querySelector('input[name="menuhqImageType"]:checked');
     return r ? r.value : 'logo';
   }
+
+  function getMenuType() {
+    const r = document.querySelector('input[name="menuhqMenuType"]:checked');
+    return r ? r.value : 'new';
+  }
+
+  const HINTS = {
+    ru: {
+      new: {
+        menu: 'Новое меню OSP2-BE',
+        logo: 'Главное меню', nologo: 'Остальные страницы',
+        image: 'Главное меню — шейдеры gfx/be_ui/menuback и gfx/be_ui/loadback (экран загрузки)<br>Остальные страницы — шейдер gfx/be_ui/menubacknologo (видно при ui_menuBgStyle 0)',
+        build: 'Создаёт zzz-menuBG-{имя}.pk3 (текстура + шейдер)'
+      },
+      classic: {
+        menu: 'Классическое меню',
+        logo: 'Logo', nologo: 'Nologo',
+        image: 'Logo — шейдер menuback (главная страница)<br>Nologo — шейдер menubacknologo (остальные)',
+        build: 'Создаёт zz-menuHQ-{имя}.pk3 (текстура + шейдер)'
+      }
+    },
+    en: {
+      new: {
+        menu: 'New OSP2-BE menu',
+        logo: 'Main menu', nologo: 'Other pages',
+        image: 'Main menu — shaders gfx/be_ui/menuback and gfx/be_ui/loadback (loading screen)<br>Other pages — shader gfx/be_ui/menubacknologo (shown with ui_menuBgStyle 0)',
+        build: 'Creates zzz-menuBG-{name}.pk3 (texture + shader)'
+      },
+      classic: {
+        menu: 'Classic menu',
+        logo: 'Logo', nologo: 'Nologo',
+        image: 'Logo — shader menuback (main menu)<br>Nologo — shader menubacknologo (other pages)',
+        build: 'Creates zz-menuHQ-{name}.pk3 (texture + shader)'
+      }
+    }
+  };
+
+  function updateMenuHints() {
+    const h = HINTS[getLanguage()][getMenuType()];
+    document.getElementById('menuhqMenuHint').textContent = h.menu;
+    document.getElementById('menuhqLogoLabel').textContent = h.logo;
+    document.getElementById('menuhqNologoLabel').textContent = h.nologo;
+    document.getElementById('menuhqImageHint').innerHTML = h.image;
+    document.getElementById('menuhqBuildHint').textContent = h.build;
+  }
+
+  document.querySelectorAll('input[name="menuhqMenuType"]').forEach(r => {
+    r.addEventListener('change', updateMenuHints);
+  });
+  updateMenuHints();
 
   function updateAspectButtonsUI() {
     aspectButtons.forEach(btn => {
@@ -293,7 +349,7 @@
   function getOutputFormat(ext) {
     if (ext === '.jpg' || ext === '.jpeg') return { mime: 'image/jpeg', ext: '.jpg', quality: 1 };
     if (ext === '.png') return { mime: 'image/png', ext: '.png', quality: 1 };
-    if (ext === '.webp') return { mime: 'image/webp', ext: '.webp', quality: 1 };
+    // WebP and others: the engine does not load them, save as PNG
     return { mime: 'image/png', ext: '.png', quality: 1 };
   }
 
@@ -541,6 +597,29 @@
     return s.replace(/\\\\n/g, String.fromCharCode(10));
   }
 
+  // New menu: overrides the be_ui.shader shaders of the mod
+  function buildNewShader(texPath, imageType) {
+    const NL = String.fromCharCode(10);
+    const T = String.fromCharCode(9);
+    const lines = [];
+    if (imageType === 'nologo') {
+      lines.push(
+        'gfx/be_ui/menubacknologo', '{', T + 'nopicmip', T + 'nomipmaps',
+        T + '{', T + T + 'map ' + texPath, T + '}', '}'
+      );
+    } else {
+      lines.push(
+        'gfx/be_ui/menuback', '{', T + 'nopicmip', T + 'nomipmaps',
+        T + '{', T + T + 'map ' + texPath, T + '}', '}',
+        '',
+        'gfx/be_ui/loadback', '{', T + 'nopicmip', T + 'nomipmaps',
+        T + '{', T + T + 'clampMap ' + texPath, T + T + 'blendfunc blend',
+        T + T + 'rgbGen vertex', T + T + 'alphaGen vertex', T + '}', '}'
+      );
+    }
+    return lines.join(NL) + NL;
+  }
+
   function getBuildCanvas() {
     let w = workCanvas.width;
     let h = workCanvas.height;
@@ -586,17 +665,27 @@
     const fmt = getOutputFormat(currentFileExt);
     const ext = fmt.ext;
     const shaderName = imageType === 'nologo' ? 'menubacknologo' : 'menuback';
+    const isNewMenu = getMenuType() === 'new';
     const base = baseNameNoExt(currentFileName) || 'image';
-    const pk3Name = 'zz-menuHQ-' + base + '.pk3';
+    // New menu pk3 must load after zz-osp-pak8be.pk3, otherwise the mod's shaders win
+    const pk3Name = isNewMenu
+      ? 'zzz-menuBG-' + (imageType === 'nologo' ? 'pages-' : '') + base + '.pk3'
+      : 'zz-menuHQ-' + base + '.pk3';
     const lang = getLanguage();
     statusEl.textContent = (lang === 'ru' ? 'Создание pk3…' : 'Building pk3…');
 
     const zip = new JSZip();
+    const zopt = { compression: 'DEFLATE', compressionOptions: { level: 9 } };
 
     const blob = await canvasPartToBlob(buildCanvas, 0, 0, buildCanvas.width, buildCanvas.height, fmt.mime, fmt.quality);
-    zip.file(TEX_DIR + '/' + shaderName + ext, blob, { compression: 'DEFLATE', compressionOptions: { level: 9 } });
-    const shader = buildShader(ext, imageType);
-    zip.file('scripts/' + shaderName + '.shader', shader, { compression: 'DEFLATE', compressionOptions: { level: 9 } });
+    if (isNewMenu) {
+      const texPath = 'gfx/be_ui/custom/' + shaderName + ext;
+      zip.file(texPath, blob, zopt);
+      zip.file('scripts/be_' + shaderName + '.shader', buildNewShader(texPath, imageType), zopt);
+    } else {
+      zip.file(TEX_DIR + '/' + shaderName + ext, blob, zopt);
+      zip.file('scripts/' + shaderName + '.shader', buildShader(ext, imageType), zopt);
+    }
 
     try {
       const zipBlob = await zip.generateAsync({ type: 'blob', compression: 'DEFLATE', compressionOptions: { level: 9 } });
