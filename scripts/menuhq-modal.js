@@ -241,13 +241,13 @@
   const HINTS = {
     ru: {
       new: {
-        menu: 'Новое меню OSP2-BE',
+        menu: '',
         logo: 'Главное меню', nologo: 'Остальные страницы',
-        image: 'Главное меню — шейдеры gfx/be_ui/menuback и gfx/be_ui/loadback (экран загрузки)<br>Остальные страницы — шейдер gfx/be_ui/menubacknologo (видно при ui_menuBgStyle 0)',
+        image: 'Остальные страницы — при ui_menuBgStyle 0',
         build: 'Создаёт zzz-menuBG-{имя}.pk3 (текстура + шейдер)'
       },
       classic: {
-        menu: 'Классическое меню',
+        menu: '',
         logo: 'Logo', nologo: 'Nologo',
         image: 'Logo — шейдер menuback (главная страница)<br>Nologo — шейдер menubacknologo (остальные)',
         build: 'Создаёт zz-menuHQ-{имя}.pk3 (текстура + шейдер)'
@@ -255,13 +255,13 @@
     },
     en: {
       new: {
-        menu: 'New OSP2-BE menu',
+        menu: '',
         logo: 'Main menu', nologo: 'Other pages',
-        image: 'Main menu — shaders gfx/be_ui/menuback and gfx/be_ui/loadback (loading screen)<br>Other pages — shader gfx/be_ui/menubacknologo (shown with ui_menuBgStyle 0)',
+        image: 'Other pages — with ui_menuBgStyle 0',
         build: 'Creates zzz-menuBG-{name}.pk3 (texture + shader)'
       },
       classic: {
-        menu: 'Classic menu',
+        menu: '',
         logo: 'Logo', nologo: 'Nologo',
         image: 'Logo — shader menuback (main menu)<br>Nologo — shader menubacknologo (other pages)',
         build: 'Creates zz-menuHQ-{name}.pk3 (texture + shader)'
