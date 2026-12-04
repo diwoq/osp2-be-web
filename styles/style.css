@@ -2948,3 +2948,22 @@ html[lang="en"] .crypto-address.copied::after {
 .contact-info .community-links .community-btn:hover .icon-hover {
     display: inline-block;
 }
+
+/* Narrow screens: the nav menu scrolls sideways instead of pushing the language switch off screen */
+@media (max-width: 768px) {
+    .nav-menu {
+        min-width: 0;
+        overflow-x: auto;
+        justify-content: safe center;
+        padding: 4px 2px;
+        scrollbar-width: none;
+    }
+
+    .nav-menu::-webkit-scrollbar {
+        display: none;
+    }
+
+    .nav-language {
+        flex-shrink: 0;
+    }
+}

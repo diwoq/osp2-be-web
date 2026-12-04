@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Как играть в Quake III Arena в 2026 году - OSP2-BE</title>
+    <meta name="description" content="Как играть в Quake III Arena в 2026 году, по шагам: где взять игру, как поставить движок Quake3e и мод OSP2-BE, настроить всё из меню, найти сервер и смотреть демо. Без консоли.">
+    <link rel="canonical" href="https://osp2.q3a.space/ru/guide.html">
+    <link rel="alternate" hreflang="ru" href="https://osp2.q3a.space/ru/guide.html">
+    <link rel="alternate" hreflang="en" href="https://osp2.q3a.space/en/guide.html">
+    <link rel="icon" href="/assets/blender_180.png" type="image/png">
+    <link rel="stylesheet" href="/styles/style.css?v=1.6">
+    <link rel="stylesheet" href="/styles/guide.css?v=1.0">
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "Article",
+      "headline": "Как играть в Quake III Arena в 2026 году",
+      "inLanguage": "ru",
+      "dateModified": "2026-12-04",
+      "about": {"@type": "VideoGame", "name": "Quake III Arena"},
+      "mainEntityOfPage": "https://osp2.q3a.space/ru/guide.html",
+      "publisher": {"@type": "Organization", "name": "OSP2-BE", "url": "https://osp2.q3a.space/"}
+    }
+    </script>
+</head>
+<body data-page="guide">
+    <!-- Navigation -->
+    <nav class="navbar">
+        <div class="nav-container">
+            <div class="nav-logo">
+                <a href="/ru/index.html" class="logo-link">
+                    <img src="/assets/blender_180.png" alt="Logo" class="logo-img">
+                </a>
+            </div>
+
+            <div class="nav-menu">
+                <a href="/ru/guide.html" class="nav-link">Как играть</a>
+                <a href="/ru/gallery.html" class="nav-link">Галерея</a>
+                <a href="/ru/commands.html" class="nav-link">Консольные команды</a>
+                <a href="/ru/compilations.html" class="nav-link">Сборки</a>
+                <a href="/ru/tools.html" class="nav-link">++</a>
+            </div>
+
+            <div class="nav-language">
+                <a href="/en/guide.html" class="lang-link">EN</a>
+            </div>
+        </div>
+    </nav>
+
+    <main class="main-content">
+        <article class="guide">
+            <h1>Как играть в Quake III Arena в 2026 году</h1>
+            <p class="guide-lead">Современный способ играть в Quake III Arena: движок <strong>Quake3e</strong> и мод <strong>OSP2-BE</strong>. Установка занимает минут десять. Дальше всё настраивается из меню: без консоли и конфигов.</p>
+
+            <nav class="guide-toc" aria-label="Содержание">
+                <ol>
+                    <li><a href="#game">Игра</a></li>
+                    <li><a href="#engine">Quake3e</a></li>
+                    <li><a href="#mod">OSP2-BE</a></li>
+                    <li><a href="#start">Запуск</a></li>
+                    <li><a href="#settings">Настройка из меню</a></li>
+                    <li><a href="#servers">Серверы</a></li>
+                    <li><a href="#demos">Демо</a></li>
+                    <li><a href="#classic">Классический вид</a></li>
+                    <li><a href="#faq">Вопросы</a></li>
+                </ol>
+            </nav>
+
+            <section id="game">
+                <h2>1. Игра</h2>
+                <p>Купите Quake III Arena в <a href="https://store.steampowered.com/app/2200/Quake_III_Arena/">Steam</a> или <a href="https://www.gog.com/game/quake_iii_gold">GOG</a> либо возьмите свой диск. Нужна папка игры, внутри которой есть папка <code>baseq3</code>. В Steam это обычно <code>steamapps\common\Quake 3 Arena</code>.</p>
+            </section>
+
+            <section id="engine">
+                <h2>2. Quake3e</h2>
+                <p><a href="https://github.com/ec-/Quake3e">Quake3e</a> — бесплатный современный движок для Quake 3: широкий экран, высокая частота кадров без старых ограничений, поиск серверов на сегодняшних мастер-серверах. Скачайте последний релиз для своей системы со <a href="https://github.com/ec-/Quake3e/releases">страницы релизов</a> и распакуйте в папку игры, рядом с <code>baseq3</code>.</p>
+            </section>
+
+            <section id="mod">
+                <h2>3. OSP2-BE</h2>
+                <ol>
+                    <li>Скачайте <a href="https://github.com/scoqx/osp2-be/releases/latest/download/zz-osp-pak8be.pk3"><code>zz-osp-pak8be.pk3</code></a>.</li>
+                    <li>OSP2-BE нужны ресурсы OSP 1.03. Если OSP у вас не установлен, скачайте <a href="https://osp2.q3a.space/assets/zz-osp-oldres.pk3">ресурсы OSP 1.03</a> (<code>zz-osp-oldres.pk3</code>) или оригинальный <a href="https://www.moddb.com/mods/osp/downloads/osp-mod-103a-full">OSP 1.03</a>.</li>
+                    <li>Создайте в папке игры, рядом с <code>baseq3</code>, папку <code>osp</code> и положите туда оба файла.</li>
+                </ol>
+                <p class="guide-note">На Windows это может сделать <a href="https://osp2.q3a.space/assets/Updater%20OSP2-BE%20%28win%29.zip">OSP2-BE Updater</a>: он же потом обновляет мод.</p>
+            </section>
+
+            <section id="start">
+                <h2>4. Запуск</h2>
+                <p>Запустите Quake3e и выберите <strong>OSP</strong> в меню <strong>Mods</strong>. Чтобы игра сразу запускалась с модом, добавьте <code>+set fs_game osp</code> в ярлык или параметры запуска.</p>
+            </section>
+
+            <section id="settings">
+                <h2>5. Настройка из меню</h2>
+                <img src="/images/24.jpg" alt="Меню настроек OSP2-BE с поиском" loading="lazy">
+                <p>Откройте <strong>Settings</strong>. Там больше 470 настроек в 8 разделах, у каждой есть короткое описание.</p>
+                <ul>
+                    <li><strong>Поиск</strong> находит любую настройку по названию: наберите <em>sensitivity</em>, <em>fov</em> или <em>crosshair</em>.</li>
+                    <li>Режим <strong>Basic</strong> показывает то, что нужно большинству. <strong>Advanced</strong> показывает всё.</li>
+                    <li>Изменённые настройки помечены точкой. Правый клик возвращает значение по умолчанию.</li>
+                    <li>Начните с <strong>Controls</strong> (клавиши, мышь), <strong>Crosshair</strong> (прицел с предпросмотром, свой для каждого оружия) и <strong>Players &amp; Team</strong> (цвета врагов и своей команды).</li>
+                </ul>
+            </section>
+
+            <section id="servers">
+                <h2>6. Серверы</h2>
+                <img src="/images/27.jpg" alt="Браузер серверов OSP2-BE" loading="lazy">
+                <p>Откройте <strong>PLAY</strong>. В браузере серверов есть поиск, фильтры по режиму и моду, ограничение пинга и списки Internet, LAN, Favourites и History. Карту, команды и игроков видно до входа. Понравившиеся серверы добавьте в избранное: они появятся карточками на главном экране.</p>
+                <p>Больше всего в Quake III Arena сейчас играют на ванильных (baseq3), OSP и freeze-серверах: около 63% игрового времени за неделю до 4 декабря 2026 года, по данным <a href="https://quakehub.net/state-of-quake/quake-3">QuakeHub</a>. OSP2-BE работает на всех них и на серверах A51, на сервер ничего ставить не нужно.</p>
+                <p class="guide-note">Для freeze-серверов со своей папкой мода положите те же два файла и в неё: <code>efreeze</code> для Q3Retro, <code>unfreeze</code> для серверов Unfreeze.</p>
+            </section>
+
+            <section id="demos">
+                <h2>7. Демо</h2>
+                <img src="/images/25.jpg" alt="Демо-плеер OSP2-BE с таймлайном" loading="lazy">
+                <p>Откройте <strong>DEMOS</strong>. Найдите демо по названию или дате (сегодня, вчера, 7 или 30 дней, свой диапазон), на карточке видны карта, счёт и игроки. Во время просмотра на панели есть таймлайн с отметками фрагов, пауза, скорость, перемотка и камеры. OSP2-BE умеет и сам записывать ваши матчи.</p>
+            </section>
+
+            <section id="classic">
+                <h2>8. Классический вид</h2>
+                <p>OSP2-BE сохраняет ванильную физику и геймплей Quake 3, а все его добавки необязательны. <strong>Settings → Game → BE features</strong> выключает их разом. Или оставьте то, что нравится, а остальное верните к классике: классический HUD, медали, флаги, старая кровь, старый дым, 3D-предметы, стандартные эффекты оружия.</p>
+            </section>
+
+            <section id="faq">
+                <h2>Вопросы</h2>
+                <h3>Нужна ли консоль?</h3>
+                <p>Нет. Все настройки есть в меню. Консоль и все cvar никуда не делись, если они вам нужны.</p>
+                <h3>Нужен ли OSP2-BE на сервере?</h3>
+                <p>Нет. OSP2-BE — клиентский мод. Он работает на ванильных (baseq3, baseq3a), OSP, A51 и freeze-серверах.</p>
+                <h3>Это бесплатно?</h3>
+                <p>Да. Quake3e и OSP2-BE бесплатные, с открытым кодом. Нужна только сама Quake III Arena.</p>
+                <h3>Где спросить, если что-то не работает?</h3>
+                <p>В <a href="https://discord.gg/wJg9gCc8n9">Discord</a> или <a href="https://t.me/q3_osp2">Telegram</a> OSP2-BE.</p>
+            </section>
+
+            <p class="guide-more">Полный список возможностей: <a href="https://github.com/scoqx/osp2-be/blob/master/docs/FEATURES_EN.md">FEATURES</a> · Исходный код: <a href="https://github.com/scoqx/osp2-be">GitHub</a> · <a href="https://www.moddb.com/mods/osp2-be">ModDB</a></p>
+        </article>
+    </main>
+
+    <script src="/scripts/language-manager.js?v=1.3"></script>
+    <script src="/scripts/navigation.js?v=1.4"></script>
+    <script src="/scripts/nav-snow.js"></script>
+
+    <!-- Simple Analytics - 100% privacy-first analytics -->
+    <script data-collect-dnt="true" async src="https://scripts.simpleanalyticscdn.com/latest.js"></script>
+    <script async data-collect="downloads, outbound" data-extensions="pk3" data-use-title="true" data-full-urls="false"
+        src="https://scripts.simpleanalyticscdn.com/auto-events.js"></script>
+</body>
+</html>

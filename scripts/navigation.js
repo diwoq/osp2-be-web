@@ -19,7 +19,9 @@ class NavigationManager {
         
         const lastSegment = pathSegments[pathSegments.length - 1];
         
-        if (lastSegment.includes('gallery')) {
+        if (lastSegment.includes('guide')) {
+            return 'guide';
+        } else if (lastSegment.includes('gallery')) {
             return 'gallery';
         } else if (lastSegment.includes('commands')) {
             return 'commands';
@@ -89,6 +91,8 @@ class NavigationManager {
         
         // Для других страниц проверяем соответствие
         switch (this.currentPage) {
+            case 'guide':
+                return href.includes('guide.html');
             case 'gallery':
                 return href.includes('gallery.html');
             case 'commands':
