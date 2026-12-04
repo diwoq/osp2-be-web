@@ -545,6 +545,8 @@
             font: null, fallback: null, fontFile: 'bigchars', proportional: true, bg: 'dark',
             pick: { h: 0, s: 0.8, v: 1 },
             gradFrom: [1, 0, 0], gradTo: [0, 0.6, 1], gradMode: 'palette', gradShadow: false,
+            // Shadow toggle per gradient mode: a hex color tints the shadow anyway, so it is on for hex
+            gradShadowByMode: { palette: false, hex: true },
             boxes: [], dragFrom: null, animating: false
         };
 
@@ -781,9 +783,17 @@
         }
         stopFrom.addEventListener('click', function() { state.gradFrom = pickRgb(); syncGradient(); });
         stopTo.addEventListener('click', function() { state.gradTo = pickRgb(); syncGradient(); });
-        modePal.addEventListener('click', function() { state.gradMode = 'palette'; syncGradient(); });
-        modeHex.addEventListener('click', function() { state.gradMode = 'hex'; syncGradient(); });
-        var gradShadow = toggle(T.gradShadow, false, function(on) { state.gradShadow = on; syncGradient(); });
+        function setGradMode(mode) {
+            state.gradMode = mode;
+            state.gradShadow = gradShadow.box.checked = state.gradShadowByMode[mode];
+            syncGradient();
+        }
+        modePal.addEventListener('click', function() { setGradMode('palette'); });
+        modeHex.addEventListener('click', function() { setGradMode('hex'); });
+        var gradShadow = toggle(T.gradShadow, false, function(on) {
+            state.gradShadow = state.gradShadowByMode[state.gradMode] = on;
+            syncGradient();
+        });
         gradBtn.addEventListener('click', applyGradient);
 
         var gradientCard = el('div', { class: 'nm-card' }, [
