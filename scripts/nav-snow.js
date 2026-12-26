@@ -137,9 +137,29 @@ class NavSnow {
     }
 }
 
-// Инициализация при загрузке DOM
 document.addEventListener('DOMContentLoaded', () => {
-    window.navSnow = new NavSnow();
+    let timer;
+    function syncSeason() {
+        const now = new Date();
+        const month = now.getMonth();
+        const winter = month === 11 || month < 2;
+        if (winter && !window.navSnow) {
+            window.navSnow = new NavSnow();
+        } else if (!winter && window.navSnow) {
+            window.navSnow.destroy();
+            window.navSnow = null;
+        }
+
+        // Переключаем сезон и в открытой вкладке по местному времени.
+        const midnight = new Date(now.getFullYear(), month, now.getDate() + 1);
+        clearTimeout(timer);
+        timer = setTimeout(syncSeason, midnight - now);
+    }
+
+    syncSeason();
+    document.addEventListener('visibilitychange', () => {
+        if (!document.hidden) syncSeason();
+    });
 });
 
 // Экспорт для использования в других скриптах
