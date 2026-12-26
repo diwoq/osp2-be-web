@@ -140,7 +140,7 @@ body[data-page="index"] .logo-link {
 
 .nav-menu {
   display: flex;
-    gap: calc(var(--spacing-lg) * 0.3);
+    gap: clamp(14px, 2vw, 32px);
   align-items: center;
   flex: 1;
   justify-content: center;
@@ -943,7 +943,7 @@ body[data-page="index"] .logo-link {
     margin-left: calc(-1 * (var(--command-width, 0px) + 1ch));
 }
 
-.command-block code.command-name {
+.command-block .command-name {
     color: #ffcc00;
   font-weight: bold;
   border: 2px solid transparent;
@@ -963,8 +963,8 @@ body[data-page="index"] .logo-link {
     color: #00ff00;
 }
 
-code.command-name:hover,
-code.command-name:focus {
+.command-name:hover,
+.command-name:focus-visible {
   border-color: rgba(255, 255, 255, 0.6);
   box-shadow: 0 0 15px rgb(80, 80, 80);
   outline: none;
@@ -972,12 +972,12 @@ code.command-name:focus {
   position: relative;
 }
 
-code.command-name.copied-flash {
+.command-name.copied-flash, .command-block.copied-flash {
   background-color: rgba(255,255,255,0.1);
   transition: background-color 0.2s ease;
 }
 
-code.command-name:active {
+.command-name:active {
   transform: scale(0.98);
   background-color: rgba(255,255,255,0.05);
 }
@@ -1079,9 +1079,6 @@ code {
         gap: calc(var(--spacing-sm) * 0.3);
     }
     
-    .nav-menu {
-        gap: calc(var(--spacing-md) * 0.3);
-    }
     
     .nav-link {
         font-size: 0.9rem;
@@ -1317,9 +1314,6 @@ code {
         gap: calc(var(--spacing-sm) * 0.3);
     }
     
-    .nav-menu {
-        gap: calc(var(--spacing-sm) * 0.3);
-    }
     
     .nav-link {
         font-size: 0.8rem;
@@ -1484,9 +1478,6 @@ code {
         height: 20px;
     }
     
-    .nav-menu {
-        gap: calc(var(--spacing-sm) * 0.3);
-    }
     
     .nav-container {
         padding: 0 var(--spacing-xs);
@@ -2949,31 +2940,26 @@ html[lang="en"] .crypto-address.copied::after {
     display: inline-block;
 }
 
-/* Narrow screens: menu items that do not fit move to the next line; the bar grows to fit them */
-@media (max-width: 600px) {
-    .navbar {
-        height: auto;
-        min-height: 50px;
-    }
+.nav-link, .lang-link { transition-property: color, background-color, box-shadow; }
 
-    .nav-container {
-        padding-top: 4px;
-        padding-bottom: 4px;
-    }
-
+/* Keep the logo and language switch on either side of two rows of links. */
+@media (max-width: 740px) {
+    :root { --nav-height: 94px; }
+    .navbar { height: var(--nav-height); }
+    .nav-container { overflow: visible; gap: 4px; padding: 0 4px; }
     .nav-menu {
-        flex-wrap: wrap;
-        row-gap: 2px;
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 2px;
         min-width: 0;
     }
-
-    .nav-language {
-        flex-shrink: 0;
+    .nav-link {
+        text-align: center;
+        font-size: clamp(12px, 3.4vw, 14px);
+        padding: 0;
+        line-height: 44px;
     }
-
-    .main-content {
-        margin-top: var(--nav-height, 50px);
-    }
+    .main-content { margin-top: var(--nav-height); }
 }
 
 /* Same look as the other links on the home page (.donate-link, .contact-row a) */

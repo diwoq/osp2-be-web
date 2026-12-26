@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OSP2-BE - SuperHUD</title>
+    <link rel="icon" href="/assets/blender_180.png" type="image/png">
+    <link rel="stylesheet" href="/styles/style.css?v=3.1">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate, max-age=0">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
+    <meta name="cache-control" content="no-cache">
+    <meta name="expires" content="0">
+    <meta name="pragma" content="no-cache">
+    <style>
+        html, body {
+            background-color: #000000 !important;
+            margin: 0;
+            padding: 0;
+        }
+    </style>
+    <link rel="stylesheet" href="/styles/superhud.css?v=2.5">
+</head>
+<body data-page="superhud">
+    <!-- Navigation -->
+    <nav class="navbar">
+        <div class="nav-container">
+            <div class="nav-logo">
+                <a href="/en/index.html" class="logo-link">
+                    <img src="/assets/blender_180.png" alt="OSP2-BE" class="logo-img">
+                </a>
+            </div>
+
+            <div class="nav-menu">
+                <a href="/en/guide.html" class="nav-link">How to play</a>
+                <a href="/en/commands.html" class="nav-link">Commands</a>
+                <a href="/en/superhud.html" class="nav-link" aria-current="page">SuperHUD</a>
+                <a href="/en/gallery.html" class="nav-link">Gallery</a>
+                <a href="/en/compilations.html" class="nav-link">Builds</a>
+                <a href="/en/tools.html" class="nav-link">++</a>
+            </div>
+
+            <div class="nav-language">
+                <a href="/ru/superhud.html" class="lang-link">RU</a>
+            </div>
+        </div>
+    </nav>
+    <main id="manual" class="reference">
+        <header><h1>SuperHUD</h1></header>
+        <div class="finder">
+            <div class="search-container">
+                <img class="search-icon" src="/assets/search.png" alt="">
+                <input class="search-input" type="text" aria-label="Search" placeholder="Search elements and commands...">
+                <button type="button" class="clear-search-btn" id="clear-search" title="Clear search">×</button>
+            </div>
+            <nav class="categories" aria-label="Sections"></nav>
+        </div>
+        <article><output aria-live="polite"></output></article>
+    </main>
+    <script src="/scripts/navigation.js?v=3.0"></script>
+    <script src="/scripts/nav-snow.js?v=2"></script>
+    <script src="/scripts/superhud-data.js?v=2"></script>
+    <script src="/scripts/superhud.js?v=2.4"></script>
+    <script src="/scripts/reference.js?v=2.3"></script>
+</body>
+</html>

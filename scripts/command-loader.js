@@ -234,80 +234,21 @@ async function loadConfig() {
   // Инициализируем поиск
   initializeSearch(entries);
 
-  // Клик по имени команды — копирование команды (с аргументом если есть)
-  // Клик по блоку команды — копирование всей строки
   const container = document.getElementById('commands-content');
-  container.addEventListener('click', (e) => {
-    const codeEl = e.target.closest('code.command-name');
-    const commandBlock = e.target.closest('.command-block');
-    
-    if (codeEl) {
-      // Клик по имени команды - копируем только команду
-      const line = codeEl.closest('.command-line');
-      if (!line) return;
-      const nameText = codeEl.textContent.trim();
-      try {
-        navigator.clipboard.writeText(nameText);
-      } catch (_) {
-        const ta = document.createElement('textarea');
-        ta.value = nameText;
-        ta.style.position = 'fixed';
-        ta.style.left = '-9999px';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-      }
-      // Визуальная обратная связь
-      codeEl.classList.add('copied-flash');
-      setTimeout(() => { codeEl.classList.remove('copied-flash'); }, 250);
-    } else if (commandBlock) {
-      // Клик по блоку команды - копируем всю строку
-      const line = commandBlock.querySelector('.command-line');
-      if (!line) return;
-      
-      // Собираем всю строку: команда + значение + описание
-      const commandName = line.querySelector('code.command-name')?.textContent.trim() || '';
-      const commandArg = line.querySelector('code.command-arg')?.textContent.trim() || '';
-      const description = line.querySelector('.command-description')?.textContent.trim() || '';
-      
-      let fullText = commandName;
-      if (commandArg) {
-        fullText += ' ' + commandArg;
-      }
-      if (description) {
-        fullText += ' // ' + description;
-      }
-      
-      try {
-        navigator.clipboard.writeText(fullText);
-      } catch (_) {
-        const ta = document.createElement('textarea');
-        ta.value = fullText;
-        ta.style.position = 'fixed';
-        ta.style.left = '-9999px';
-        document.body.appendChild(ta);
-        ta.select();
-        document.execCommand('copy');
-        document.body.removeChild(ta);
-      }
-      // Визуальная обратная связь
-      commandBlock.classList.add('copied-flash');
-      setTimeout(() => { commandBlock.classList.remove('copied-flash'); }, 250);
-    } else {
+  container.addEventListener('click', event => {
+    const block = event.target.closest('.command-block');
+    if (!block || window.getSelection().toString()) return;
+    const name = block.querySelector('code.command-name')?.textContent.trim();
+    if (!name) return;
+    const button = event.target.closest('code.command-name');
+    if (button) {
+      copyReference(event, button, name);
       return;
     }
-
-    const toast = document.createElement('div');
-    toast.className = 'copy-toast';
-    toast.textContent = isRussian ? 'Скопировано' : 'Copied';
-    // позиция справа-сверху от курсора
-    const x = (e.clientX || 0) + 12;
-    const y = (e.clientY || 0) - 12;
-    toast.style.left = `${x}px`;
-    toast.style.top = `${y}px`;
-    document.body.appendChild(toast);
-    setTimeout(() => { if (toast && toast.parentNode) toast.parentNode.removeChild(toast); }, 800);
+    const arg = block.querySelector('code.command-arg')?.textContent.trim();
+    const description = block.querySelector('.command-description')?.textContent.trim();
+    const line = name + (arg ? ' ' + arg : '') + (description ? ' // ' + description : '');
+    copyReference(event, block, line);
   });
 }
 
